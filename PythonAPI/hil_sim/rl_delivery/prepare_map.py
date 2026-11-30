@@ -142,7 +142,7 @@ def main():
             x, y = float(r["x_east_m"]), -float(r["y_north_m"])
             n, d = nearest(x, y)
             buildings.append({"id": r["id"], "x": round(x, 2), "y": round(y, 2),
-                              "z": float(r["z_base_m"] or 0.0), "h": float(r["height_m"] or 6.0),
+                              "z": float(r.get("z_base_m") or 0.0), "h": float(r["height_m"] or 6.0),   # flat maps: no z_base_m column / 平地の地図は列なし
                               "len": float(r["length_m"] or 10.0), "wid": float(r["width_m"] or 10.0),
                               "yaw": float(r["yaw_deg"] or 0.0), "node": n, "road_m": round(d, 1),
                               "deliverable": d < 80.0})

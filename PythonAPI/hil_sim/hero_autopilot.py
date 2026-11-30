@@ -354,6 +354,10 @@ class Pilot(object):
         self._actors_t = -1e9
         self._vehicles, self._walkers, self._lights = [], [], []
         self._stops = {}                 # light id -> [(x, y)] stop points / 停止線
+        # actor id -> half length: bounding_box is an RPC in 0.9.16 (a wait for
+        # the server's frame), so read it once per actor / 半車長（bounding_box は
+        # RPC なのでアクターごとに 1 回だけ読む）
+        self._half_len = {}
         self._limit_cache = {}
         self._t = 0.0
         self.target_kmh = 0.0
@@ -520,8 +524,11 @@ class Pilot(object):
             s = self._along(path, al.x, al.y, lat)
             if s is None:
                 continue
-            other = getattr(a, "bounding_box", None)
-            d = s - front - (other.extent.x if other is not None else 0.5)
+            other_x = self._half_len.get(a.id)
+            if other_x is None:
+                other = getattr(a, "bounding_box", None)
+                other_x = self._half_len[a.id] = other.extent.x if other is not None else 0.5
+            d = s - front - other_x
             if d < -1.0:
                 continue
             av = a.get_velocity()

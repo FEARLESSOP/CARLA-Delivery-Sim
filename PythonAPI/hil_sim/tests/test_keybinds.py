@@ -59,10 +59,21 @@ OLD_KEYS = {
     "eye_right": ["ctrl+l"], "eye_down": ["ctrl+u"], "eye_up": ["ctrl+o"],
     "signal_left": [], "signal_right": [], "hazard": ["e"],
     "road_overlay": ["o"],          # added 2026-11-09 (road_overlay.py) / 追加
-    "pod_cam_prev": ["q"],          # CARLA spectator pod / drone camera (delivery_sim.py)
-    "pod_cam_next": ["e"],
+    "pod_cam_prev": ["q", "page up"],    # CARLA spectator pod / drone camera (delivery_sim.py);
+    "pod_cam_next": ["e", "page down"],  # PgUp / PgDn added 2026-11-26 for the CarlaUE4 window (ue_keys.py)
 }
 OLD_KEYS.update({"sensor_%d" % n: [str(n)] for n in range(1, 10)})
+# playable delivery window (play_delivery.py, 2026-11-24) / 配送プレイ窓
+OLD_KEYS.update({"dl_throttle": ["w"], "dl_brake": ["s"], "dl_steer_left": ["a"], "dl_steer_right": ["d"],
+                 "dl_reverse": ["r"], "dl_climb": ["w"], "dl_descend": ["s"], "dl_yaw_left": ["a"],
+                 "dl_yaw_right": ["d"], "dl_fwd": ["up"], "dl_back": ["down"], "dl_left": ["left"],
+                 "dl_right": ["right"], "dl_launch": ["space"], "dl_drop": ["return"], "dl_leave": ["l"],
+                 "dl_camera": ["c"], "dl_help": ["h"], "dl_fullscreen": ["f11"], "dl_quit": ["escape"]})
+# free-roam drone window (play_drone.py, 2026-11-24) / ドローン自由飛行窓
+OLD_KEYS.update({"dr_up": ["w"], "dr_down": ["s"], "dr_yaw_left": ["a"], "dr_yaw_right": ["d"],
+                 "dr_pitch_fwd": ["up"], "dr_pitch_back": ["down"], "dr_roll_left": ["left"],
+                 "dr_roll_right": ["right"], "dr_mode": ["q"], "dr_camera": ["e"], "dr_respawn": ["space"],
+                 "dr_help": ["h"], "dr_fullscreen": ["f11"], "dr_quit": ["escape"]})
 bad = [a for a, k in OLD_KEYS.items() if d[a]["keys"] != k]
 check("every keyboard default matches the old script", not bad, ", ".join(bad))
 check("every action has a default", set(d) == set(OLD_KEYS), str(set(d) ^ set(OLD_KEYS)))

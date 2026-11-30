@@ -1,27 +1,32 @@
 import { lazy, Suspense, type ComponentType } from 'react'
-import { Car, Gauge, Keyboard, Package } from 'lucide-react'
+import { Car, Drone, Gauge, Keyboard, Package } from 'lucide-react'
 import '@/i18n/settings'
+import '@/i18n/droneRates'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { EmptyState, Segmented } from '@/components/ui'
 
-// Settings: every control of the rig in four sections (#settings/<section>):
-// driving (pedals, vehicle performance), force feedback, the delivery sim
-// (DeliverySettings from the delivery view) and keybinds. Only the shown
+// Settings: every control of the rig in five sections (#settings/<section>):
+// driving (pedals, vehicle performance), force feedback, drone rates (the
+// free-roam FPV drone), the delivery sim (DeliverySettings from the delivery
+// view) and keybinds. Only the shown
 // section is mounted, so only its routes are polled (like secVisible()).
-// 設定ページ：4 つのセクション。表示中のセクションだけを読み込み・取得する。
+// 設定ページ：5 つのセクション。表示中のセクションだけを読み込み・取得する。
 
 const DrivingSection = lazy(() => import('./driving'))
 const FfbSection = lazy(() => import('./ffb'))
 const KeybindsSection = lazy(() => import('./keybinds'))
+// free-roam FPV drone rates (drone_rates.json) / ドローン自由飛行のレート
+const DroneSection = lazy(() => import('./drone'))
 // written by the delivery port; loaded lazily so this page never waits on it
 // 配送ビューの担当が作成（遅延読み込み）
 const DeliverySettings = lazy(() => import('@/views/delivery/settings'))
 
-type Section = 'driving' | 'ffb' | 'delivery' | 'keybinds'
+type Section = 'driving' | 'ffb' | 'drone' | 'delivery' | 'keybinds'
 const SECTIONS: { key: Section; icon: ComponentType<{ className?: string }>; Comp: ComponentType }[] = [
   { key: 'driving', icon: Car, Comp: DrivingSection },
   { key: 'ffb', icon: Gauge, Comp: FfbSection },
+  { key: 'drone', icon: Drone, Comp: DroneSection },
   { key: 'delivery', icon: Package, Comp: DeliverySettings },
   { key: 'keybinds', icon: Keyboard, Comp: KeybindsSection },
 ]

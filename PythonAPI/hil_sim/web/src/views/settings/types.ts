@@ -86,6 +86,8 @@ export interface KbAction {
   kind: 'hold' | 'press'
   axis: boolean
   window?: string
+  /** 'pod' / 'drone' inside the delivery window (same key, different mode: no clash) */
+  mode?: string
 }
 export interface KbCell { keys: string[]; wheel: string[] }
 export type KbBindings = Record<string, KbCell>

@@ -159,6 +159,10 @@ not through sockets:
 - `pedal_tuning.json` — pedal strength/curve. The dashboard's Settings > Driving > Pedal Tuning
   card writes it; `DualControl._load_tuning` re-reads it ~1×/s while driving,
   as do the `[` / `]` keys. Mapping is `output = strength × press^curve`.
+- `drone_rates.json` — the free-roam drone's rates, thrust, ANGLE values,
+  dead zone and FPV camera (`drone_rates.py`: schema, presets, validation).
+  The dashboard's Settings > Drone rates writes it (`/api/drone_rates`);
+  `play_drone.py` re-reads it by mtime ~1×/s mid-flight.
 - `keybinds.json` / `g923_buttons.json` — key and wheel-button bindings and
   the G923 button names (`keybinds.py`; dashboard Settings > Keybinds). The
   control script re-reads them ~1×/s; it reports each wheel press in
@@ -243,7 +247,12 @@ reward move together — that coupling is deliberate (`docs/RL_DESIGN.md` §3).
 **Input handling.** `DualControl` (in the G923 script) serves wheel *and*
 keyboard, and runs exactly one of them per frame: `_parse_vehicle_wheel()`
 when a G923/G29 was detected, otherwise `_parse_vehicle_keys()`. Detection
-failure falls back to the keyboard rather than raising. Both paths funnel
+failure falls back to the keyboard rather than raising. Without a wheel a
+gamepad (Steam Input, Xbox layout, read with `play_delivery.Pad`) drives via
+`_parse_vehicle_pad()`: RT throttle, LT brake (held at a stop = reverse), left
+stick steer, B handbrake, Back next camera; an idle pad hands over to the
+keyboard (`tests/test_gamepad_drive.py`). Launch option `drive_input` (auto | wheel | gamepad |
+keyboard; old saved `keyboard` migrates) -> `--drive-input` -> the window's `--input`. All paths funnel
 through the same `pedal_tuning.json` strength caps so telemetry stays
 comparable across input devices.
 
@@ -288,3 +297,19 @@ pipeline drops `--passive` and delivery_sim becomes the tick master. Standalone
 it defaults to sync at 20 Hz with real-time pacing (`--speedup`); async makes
 BasicAgent weave off the road. The `airsim` backend targets CarlaAir and has
 never run on this machine.
+
+**Playable delivery** (launch option `play_mode` = none | driving | delivery | drone; old saved
+`manual_control` migrates): `--play-delivery` starts `play_delivery.py` as the main window (the `mc`
+slot; crash = restart, close = end) and `delivery_sim.py --player-pod 1`; inputs go over UDP
+127.0.0.1:47800 per `docs/PLAYER_PROTOCOL.md` (`tests/test_play_delivery.py`).
+
+**Free-roam drone** (`play_mode` = drone): `--play-drone` starts `play_drone.py` in the same main-window
+slot (own FPV physics, ANGLE / ACRO 3D on LB, first / third person on RB; passive, owns only its body +
+camera `hil_fpvdrone`; `tests/test_play_drone.py`). `launcher.py` re-imports `launch_options.py` on every
+launch / relaunch (and `dashboard.py` when the file changes), so a new option needs no launcher restart.
+
+**World keys in every window** (2026-11-26): O (road overlay), C / Shift+C (weather), F5 / Shift+F5 (map)
+and the pod / drone camera keys act on the world, so they work in every window, not only the driving
+window: `world_keys.py` (pygame windows) and `ue_keys.py` (the CarlaUE4 window, X11 key grabs, never
+W A S D Q E; started by run_pipeline unless `--no-ue-keys`). A new world-wide key goes in
+`world_keys.WINDOW_ACTIONS` (`tests/test_world_keys.py`).

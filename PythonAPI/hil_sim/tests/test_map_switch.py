@@ -330,6 +330,9 @@ rp.subprocess = fake_sub
 rp.time.sleep = lambda s: None
 real_req = ms.REQUEST_PATH
 ms.REQUEST_PATH = REQ
+# never the live pipeline's heartbeat (deleting it restarts the tick master)
+# 動作中のパイプラインの死活ファイルに触れない（消すとティックマスタが再起動）
+rp.HEARTBEAT_PATH = rp.Path(TMP) / "traffic_heartbeat.json"
 # keep the dashboard Windows-card files of a live pipeline untouched
 # 動作中のパイプラインのウィンドウ開閉ファイルに触れない
 import windows_control as wc  # noqa: E402

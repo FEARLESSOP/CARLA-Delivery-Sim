@@ -1,18 +1,20 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, Download } from 'lucide-react'
 import '@/i18n/stats'
-import { useT, type TFunc } from '@/lib/i18n'
+import { useLang, useT, type TFunc } from '@/lib/i18n'
 import { usePoll } from '@/lib/poll'
 import { useCanvas } from '@/lib/canvas'
 import { C, FONT_MONO } from '@/lib/colors'
 import { clamp, fmt, fmtDur } from '@/lib/fmt'
 import { num, useTelemetry } from '@/lib/telemetry'
 import { cn } from '@/lib/utils'
-import { Badge, Button, Card, EmptyState, Segmented, Stat, type Tone } from '@/components/ui'
+import { Badge, Button, Card, EmptyState, Stat, type Tone } from '@/components/ui'
+import DeliveryRuns from './delivery'
 
 // Statistics: the current session's counters (telemetry), a bar chart of
-// crashes / out-of-lane per saved session and the saved-session list
-// (GET /sessions every 10 s while shown; dashboard.py).
+// crashes / out-of-lane per saved driving session, the saved driving sessions
+// (GET /sessions every 10 s while shown; dashboard.py) and the delivery runs
+// (GET /delivery/sessions, ./delivery.tsx).
 // 統計ページ：現在のセッション、履歴グラフ、保存済みセッション一覧。
 
 /** One summary.json from logs/<date>/<time>/ (driving) or a delivery run.
@@ -279,8 +281,7 @@ function SessionRow({ r, t }: { r: Row; t: TFunc }) {
       <td className={cn(cell, 'num whitespace-nowrap')}>
         {r.clock || '-'}
         {r.s.current && <Badge tone="good" dot className="ml-2">{t('badge_live')}</Badge>}
-        {r.kind === 'delivery' && <Badge tone="info" className="ml-2">{t('st_delivery')}</Badge>}
-      </td>
+              </td>
       <td className={cn(cell, 'max-w-48 truncate')} title={r.s.map}>{r.map}</td>
       <td className={cn(cell, 'num text-right')}>{r.dur === null ? '–' : fmtDur(r.dur)}</td>
       <td className={cn(cell, 'num text-right')}>{dash(r.km, 2)}</td>
@@ -294,15 +295,13 @@ function SessionRow({ r, t }: { r: Row; t: TFunc }) {
 }
 
 /* ---------------------------------------------------------------- page */
-type KindFilter = 'all' | Kind
-
 export default function StatsView() {
   const t = useT()
+  const { lang } = useLang()
   const { data, error } = usePoll<Session[]>('/sessions', 10000)
-  const [kind, setKind] = useState<KindFilter>('all')
-  const all = useMemo(() => (Array.isArray(data) ? data.map(toRow) : []), [data])
-  const rows = useMemo(() => (kind === 'all' ? all : all.filter((r) => r.kind === kind)), [all, kind])
-  const hasDelivery = all.some((r) => r.kind === 'delivery')
+  // delivery runs have their own card below (their summaries have no driving counters)
+  // 配送ランは下の専用カードに表示（運転の項目が無いため）
+  const rows = useMemo(() => (Array.isArray(data) ? data.map(toRow).filter((r) => r.kind === 'drive') : []), [data])
   const totKm = rows.reduce((a, r) => a + (r.km ?? 0), 0)
   const totSec = rows.reduce((a, r) => a + (r.dur ?? 0), 0)
   const totCrash = rows.reduce((a, r) => a + r.crash, 0)
@@ -320,26 +319,20 @@ export default function StatsView() {
             </a>
           }
           footer={t('st_sessions_h')}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {hasDelivery ? (
-              <Segmented size="sm" label={t('st_kind')} value={kind} onChange={setKind}
-                options={[{ value: 'all', label: t('st_kind_all') }, { value: 'drive', label: t('st_kind_drive') },
-                  { value: 'delivery', label: t('st_kind_delivery') }]} />
-            ) : <span />}
-            {rows.length > 0 && (
-              <dl className="flex flex-wrap gap-x-5 gap-y-1 text-xs">
-                <div className="text-fg-mute">{t('st_count', { n: rows.length })}</div>
-                <div><dt className="inline text-fg-mute">{t('st_total_km')} </dt><dd className="num inline text-fg">{fmt(totKm, 1)} km</dd></div>
-                <div><dt className="inline text-fg-mute">{t('st_total_time')} </dt><dd className="num inline text-fg">{fmtDur(totSec)}</dd></div>
-                <div><dt className="inline text-fg-mute">{t('st_total_crash')} </dt><dd className="num inline text-fg">{totCrash}</dd></div>
-              </dl>
-            )}
-          </div>
+          {rows.length > 0 && (
+            <dl className="flex flex-wrap gap-x-5 gap-y-1 text-xs">
+              <div className="text-fg-mute">{t('st_count', { n: rows.length })}</div>
+              <div><dt className="inline text-fg-mute">{t('st_total_km')} </dt><dd className="num inline text-fg">{fmt(totKm, 1)} km</dd></div>
+              <div><dt className="inline text-fg-mute">{t('st_total_time')} </dt><dd className="num inline text-fg">{fmtDur(totSec)}</dd></div>
+              <div><dt className="inline text-fg-mute">{t('st_total_crash')} </dt><dd className="num inline text-fg">{totCrash}</dd></div>
+            </dl>
+          )}
           {data === null
             ? <EmptyState>{error ? t('st_error') : t('st_loading')}</EmptyState>
             : rows.length ? <SessionTable rows={rows} /> : <EmptyState>{t('stats_empty')}</EmptyState>}
         </Card>
       </div>
+      <DeliveryRuns lang={lang} />
     </div>
   )
 }

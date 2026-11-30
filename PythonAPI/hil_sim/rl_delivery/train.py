@@ -29,6 +29,32 @@ RES = os.path.join(HERE, "results")
 STATE = os.path.join(RES, "train_state.json")      # read by the dashboard / ダッシュボード用
 
 
+class _atomic_open(object):
+    """Write a file whole or not at all: to <path>.tmp, then os.replace on success. The
+    dashboard and watch.py / the CARLA bridge read the state and checkpoint JSON files while
+    the trainer writes them; a plain open(..., "w") let them read a half-written file
+    (2026-11-27). / ファイルを丸ごと書く（.tmp に書いてから置換）。ダッシュボードやブリッジが
+    書き込み途中のファイルを読まないように。"""
+
+    def __init__(self, path):
+        self.path, self.tmp = path, "%s.%d.tmp" % (path, os.getpid())
+
+    def __enter__(self):
+        self.f = open(self.tmp, "w")
+        return self.f
+
+    def __exit__(self, kind, value, tb):
+        self.f.close()
+        if kind is None:
+            os.replace(self.tmp, self.path)
+        else:
+            try:
+                os.remove(self.tmp)
+            except OSError:
+                pass
+        return False
+
+
 def make_flight(map_name, seed):
     def _f():
         from rl_delivery.env_flight import FlightEnv
@@ -153,7 +179,7 @@ def train_flight(a):
                 pf.flush()
                 path = os.path.join(CKPT, "flight", "step_%09d.zip" % self.num_timesteps)
                 self.model.save(path)
-                with open(path[:-4] + ".json", "w") as f:
+                with _atomic_open(path[:-4] + ".json") as f:
                     json.dump(dict(k, steps=self.num_timesteps), f)
                 # curriculum: more wind once it flies well / 上達したら風を強く
                 if k["reached"] >= 0.8 and k["xtrack_mean"] < 3.0 and level < 1.0:
@@ -172,7 +198,7 @@ def train_flight(a):
     finally:
         path = os.path.join(CKPT, "flight", "step_%09d.zip" % model.num_timesteps)
         model.save(path)
-        with open(path[:-4] + ".json", "w") as f:
+        with _atomic_open(path[:-4] + ".json") as f:
             json.dump({"steps": model.num_timesteps, "wind_level": level}, f)
         write_state(brain="flight", running=False, steps=model.num_timesteps, wind_level=level, checkpoint=path)
         pf.close()
@@ -194,13 +220,14 @@ NAV_ZERO = os.path.join(HERE, "results", "nav_zero_baseline.json")  # "do nothin
 NAV_ALARM = {"probe_std_min": 0.12, "probe_abs_mean": 0.15, "zero_gap": 15.0, "crash": 0.8}
 
 
-def evaluate_nav(model, map_name, level, dist, n=16, seed=4242):
+def evaluate_nav(model, map_name, level, dist, n=16, seed=4242, goal_route=False, route_margin=None):
     """Outcome KPIs over n fixed test trips at a wind level and distance cap
     (``model`` None = the "do nothing" policy, all-zero commands). Definitions:
     docs/RL_DELIVERY.md section 13. / 固定の n 回の試験飛行で成果 KPI を計算
     （model が None なら「何もしない」方策）。定義は docs/RL_DELIVERY.md 13 章。"""
     from rl_delivery.env_nav import NavEnv
-    env = NavEnv(map_name, wind_level=level, seed=seed)
+    env = NavEnv(map_name, wind_level=level, seed=seed, goal_route=goal_route,
+                 route_margin=route_margin)   # tests see what training sees / 学習と同じ入力
     env.curriculum_dist = dist
     res, rets, lstm = [], [], []
     for k in range(n):
@@ -354,6 +381,8 @@ def train_nav(a):
     # from the newest. / --checkpoint で指定ファイルから、--resume で最新から再開
     src = getattr(a, "checkpoint", "") or (latest("nav") if a.resume else None)
     level, dist = 0.0, 80.0
+    route_margin = None                 # GeoRoute corner margin, from the checkpoint JSON / 角の余白
+    ck_goal_route = False               # the checkpoint's goal_route input / 再開元の goal_route
     algo = a.algo or "recurrent_ppo"
     if algo not in NAV_ALGOS:
         raise SystemExit("nav --algo: %s" % "/".join(NAV_ALGOS))
@@ -364,6 +393,8 @@ def train_nav(a):
             with open(meta) as f:
                 j = json.load(f)
             level, dist = j.get("wind_level", 0.0), j.get("dist", 200.0)
+            route_margin = j.get("route_margin")
+            ck_goal_route = bool(j.get("goal_route", False))
         print("[nav] starting from %s (%d steps) / 再開元" % (src, model.num_timesteps), flush=True)
     else:
         model = new_model(algo, venv, a.seed, gamma=0.995)
@@ -390,12 +421,29 @@ def train_nav(a):
     floor()
 
     detour = float(getattr(a, "detour_share", 0.0) or 0.0)
+    goal_route = bool(getattr(a, "goal_route", False))
+    if ck_goal_route and not goal_route:
+        # same input size either way, so a resume without the flag would silently change
+        # what the brain sees: keep the checkpoint's / 入力数が同じため黙って変わる：再開元に合わせる
+        print("[nav] checkpoint was trained with goal_route: keeping it on / 再開元に合わせ goal_route を維持",
+              flush=True)
+        goal_route = True
+    # --route-margin wins; else the checkpoint's (a resumed run keeps its margin); else 1 m (old brains)
+    # --route-margin を優先、無ければ再開元の値、それも無ければ 1 m（従来）
+    from rl_delivery.env_nav import GeoRoute
+    if getattr(a, "route_margin", None) is not None:
+        route_margin = float(a.route_margin)
+    route_margin = float(GeoRoute.MARGIN if route_margin is None else route_margin)
+    print("[nav] goal_route %s, route corner margin %.1f m / 角の余白" % (goal_route, route_margin), flush=True)
 
     def setc():
         venv.env_method("__setattr__", "wind_level", level)
         venv.env_method("__setattr__", "curriculum_dist", dist)
         venv.env_method("__setattr__", "detour_share", detour)   # trips that cross a no-fly zone / 迂回の練習
         venv.env_method("__setattr__", "geo_progress", bool(getattr(a, "geo_progress", False)))
+        # goal input = next corner of the legal path round the no-fly zones / 目標＝合法経路の次の角
+        venv.env_method("__setattr__", "goal_route", goal_route)
+        venv.env_method("__setattr__", "route_margin", route_margin)   # corners this far out / 角の余白
     setc()
     if not os.path.exists(NAV_PROBE) and src:
         make_nav_probe(src, a.map)
@@ -437,7 +485,9 @@ def train_nav(a):
             nonlocal level, dist
             if self.num_timesteps >= self.next_eval:
                 self.next_eval += a.eval_every
-                k = evaluate_nav(self.model, a.map, level, dist)
+                k = evaluate_nav(self.model, a.map, level, dist, goal_route=goal_route, route_margin=route_margin)
+                k["goal_route"] = goal_route        # read by watch.py / watch.py が読む
+                k["route_margin"] = route_margin    # read by watch.py and the CARLA bridge / ブリッジも読む
                 k.update(nav_probe(self.model))
                 k["zero_gap"] = k["ret_mean"] - nav_zero_baseline(a.map, level, dist)
                 k["ent_coef"] = float(getattr(self.model, "ent_coef", 0.0) or 0.0)
@@ -466,7 +516,7 @@ def train_nav(a):
                 pf.flush()
                 path = os.path.join(CKPT, "nav", "step_%09d.zip" % self.num_timesteps)
                 self.model.save(path)
-                with open(path[:-4] + ".json", "w") as f:
+                with _atomic_open(path[:-4] + ".json") as f:
                     json.dump(_finite(dict(k, steps=self.num_timesteps)), f)
                 # curriculum: longer trips first, then wind / まず距離、次に風
                 if k["reached"] >= 0.7 and not alarms:
@@ -481,7 +531,7 @@ def train_nav(a):
                         k.get("probe_std_min", -1), k.get("probe_abs_mean", -1))
                 elif self.crash_n >= 6:       # 3 was too twitchy with 16 test trips (2026-11-13) / 3 回では敏感すぎた
                     reason = "crash >= %.0f%% six times in a row" % (100 * NAV_ALARM["crash"])
-                with open(sfile, "w") as f:
+                with _atomic_open(sfile) as f:
                     json.dump(_finite({"brain": "nav", "running": not reason, "steps": self.num_timesteps,
                                        "wind_level": level, "dist": dist, "last": k, "checkpoint": path,
                                        "started": t0, "deadline": deadline, "alarm": reason, "t": time.time()}), f)
@@ -506,9 +556,10 @@ def train_nav(a):
     finally:
         path = os.path.join(CKPT, "nav", "step_%09d.zip" % model.num_timesteps)
         model.save(path)
-        with open(path[:-4] + ".json", "w") as f:
-            json.dump({"steps": model.num_timesteps, "wind_level": level, "dist": dist}, f)
-        with open(sfile, "w") as f:
+        with _atomic_open(path[:-4] + ".json") as f:
+            json.dump({"steps": model.num_timesteps, "wind_level": level, "dist": dist, "goal_route": goal_route,
+                       "route_margin": route_margin}, f)
+        with _atomic_open(sfile) as f:
             json.dump({"brain": "nav", "running": False, "steps": model.num_timesteps, "checkpoint": path,
                        "t": time.time()}, f)
         pf.close()
@@ -619,7 +670,7 @@ def train_drive(a):
                 pf.flush()
                 path = os.path.join(CKPT, "drive", "step_%09d.zip" % self.num_timesteps)
                 self.model.save(path)
-                with open(path[:-4] + ".json", "w") as f:
+                with _atomic_open(path[:-4] + ".json") as f:
                     json.dump(dict(k, steps=self.num_timesteps), f)
                 # curriculum: longer routes, then more traffic, only when lawful and safe / 合法かつ安全なら難しく
                 clean_runs = k["reached"] >= 0.75
@@ -634,7 +685,7 @@ def train_drive(a):
                     elif traffic < 6:
                         traffic += 1
                     setc()
-                with open(sfile, "w") as f:
+                with _atomic_open(sfile) as f:
                     json.dump({"brain": "drive", "running": True, "steps": self.num_timesteps, "route_len": route_len,
                                "traffic": traffic, "a_lat": a_lat, "last": k, "checkpoint": path, "started": t0,
                                "deadline": deadline, "t": time.time()}, f)
@@ -650,9 +701,9 @@ def train_drive(a):
     finally:
         path = os.path.join(CKPT, "drive", "step_%09d.zip" % model.num_timesteps)
         model.save(path)
-        with open(path[:-4] + ".json", "w") as f:
+        with _atomic_open(path[:-4] + ".json") as f:
             json.dump({"steps": model.num_timesteps, "route_len": route_len, "traffic": traffic, "a_lat": a_lat}, f)
-        with open(sfile, "w") as f:
+        with _atomic_open(sfile) as f:
             json.dump({"brain": "drive", "running": False, "steps": model.num_timesteps, "t": time.time()}, f)
         pf.close()
         venv.close()
@@ -723,7 +774,7 @@ def train_fleet(a):
     pw = csv.writer(pf)
     if new_file:
         base = evaluate_fleet(map_name=a.map)
-        with open(os.path.join(RES, "fleet_rule_baseline.json"), "w") as f:
+        with _atomic_open(os.path.join(RES, "fleet_rule_baseline.json")) as f:
             json.dump(base, f, indent=1)
         pw.writerow(["round", "brain", "steps", "wall_s"] + list(FLEET_KEYS))
         pf.flush()
@@ -748,7 +799,7 @@ def train_fleet(a):
                                         device="cpu", verbose=0, policy_kwargs={"net_arch": [256, 256]})
                 # status at the start of every round too (the dashboard showed "stopped",
                 # 0 steps and no time left until the first round ended) / ラウンド開始時も状態を書く
-                with open(sfile, "w") as f:
+                with _atomic_open(sfile) as f:
                     json.dump({"brain": "fleet", "running": True, "round": rnd, "training": me,
                                "steps": model.num_timesteps, "started": t0, "deadline": deadline, "t": time.time()}, f)
                 from stable_baselines3.common.callbacks import BaseCallback
@@ -762,7 +813,7 @@ def train_fleet(a):
                     def _on_step(self):
                         if self.num_timesteps >= self.next_w:
                             self.next_w = self.num_timesteps + 20000
-                            with open(sfile, "w") as f:
+                            with _atomic_open(sfile) as f:
                                 json.dump({"brain": "fleet", "running": True, "round": rnd, "training": me,
                                            "steps": self.num_timesteps, "started": t0, "deadline": deadline,
                                            "t": time.time()}, f)
@@ -781,7 +832,7 @@ def train_fleet(a):
                 pw.writerow([rnd, me, model.num_timesteps, round(time.time() - t0)]
                             + [None if k.get(x) is None else round(k[x], 2) for x in FLEET_KEYS])
                 pf.flush()
-                with open(sfile, "w") as f:
+                with _atomic_open(sfile) as f:
                     json.dump({"brain": "fleet", "running": True, "round": rnd, "training": me, "steps": model.num_timesteps,
                                "last": k, "started": t0, "deadline": deadline, "t": time.time()}, f)
                 print("[fleet] round %d (%s, %d steps): %.1f deliveries/h, crashes %.1f/100, lead %.0f s, "
@@ -808,7 +859,7 @@ def train_fleet(a):
             "stop_file" if os.path.exists(os.path.join(RES, "STOP_fleet")) else "interrupted"
         )
         print("[fleet] stopped (reason: %s, round: %d) / 停止" % (reason, rnd), flush=True)
-        with open(sfile, "w") as f:
+        with _atomic_open(sfile) as f:
             json.dump({"brain": "fleet", "running": False, "round": rnd, "reason": reason, "t": time.time()}, f)
         pf.close()
 
@@ -875,7 +926,7 @@ def train_mission(a):
     pw = csv.writer(pf)
     if new_file:
         base = evaluate_mission(None, a.map, rule=True)
-        with open(os.path.join(RES, "mission_rule_baseline.json"), "w") as f:
+        with _atomic_open(os.path.join(RES, "mission_rule_baseline.json")) as f:
             json.dump(base, f, indent=1)
         pw.writerow(["steps", "wall_s"] + list(MISSION_KEYS) + ["ep_reward"])
     t0 = time.time()
@@ -898,9 +949,9 @@ def train_mission(a):
                 pf.flush()
                 path = os.path.join(CKPT, "mission", "step_%09d.zip" % self.num_timesteps)
                 self.model.save(path)
-                with open(path[:-4] + ".json", "w") as f:
+                with _atomic_open(path[:-4] + ".json") as f:
                     json.dump(dict(k, steps=self.num_timesteps), f)
-                with open(sfile, "w") as f:
+                with _atomic_open(sfile) as f:
                     json.dump({"brain": "mission", "running": True, "steps": self.num_timesteps, "last": k,
                                "checkpoint": path, "started": t0, "deadline": deadline, "t": time.time()}, f)
                 print("[mission] %d steps  deliveries %.1f/h  crashes %.1f/100  lead %.0f s" % (
@@ -913,15 +964,175 @@ def train_mission(a):
     finally:
         path = os.path.join(CKPT, "mission", "step_%09d.zip" % model.num_timesteps)
         model.save(path)
-        with open(sfile, "w") as f:
+        with _atomic_open(sfile) as f:
             json.dump({"brain": "mission", "running": False, "steps": model.num_timesteps, "checkpoint": path,
                        "t": time.time()}, f)
         pf.close()
         venv.close()
 
 
+def make_porter(map_name, seed, dist, ped_obs=False, hub_geom="practice", ped_yield=1.0):
+    def _f():
+        from rl_delivery.env_porter import PorterEnv
+        return PorterEnv(map_name, seed=seed, dist=dist, ped_obs=ped_obs, hub_geom=hub_geom, ped_yield=ped_yield)
+    return _f
+
+
+def evaluate_porter(model, map_name, dist, n=24, seed=777, rule=False, hub_geom="practice", ped_yield=1.0):
+    """Fixed test trips (n/3 door, lobby, return) at a distance cap; ``rule`` scores the
+    baseline instead (rule_policy, never in control of the brain). Outcome shares and
+    behaviour per trip. / 固定の試験（扉・ロビー・帰還）で成果を測る"""
+    from rl_delivery.env_porter import MODES, rule_policy, env_for
+    env = env_for(None if rule else model, map_name, seed=seed, dist=dist, hub_geom=hub_geom,
+                  ped_yield=ped_yield)
+    out = {"success": 0.0, "door": 0.0, "lobby": 0.0, "return": 0.0, "hit_pedestrian": 0.0, "stuck": 0.0,
+           "timeout": 0.0, "road_s": 0.0, "red_s": 0.0, "lawn_s": 0.0, "bumps": 0.0, "near_s": 0.0, "wrong": 0.0,
+           "time_s": 0.0}
+    per = {m: [0, 0] for m in MODES}
+    for k in range(n):
+        mode = MODES[k % 3]
+        obs, _ = env.reset(seed=seed + k, options={"mode": mode})
+        state, start = None, np.ones((1,), dtype=bool)
+        while True:
+            if rule:
+                act = rule_policy(env)
+            else:
+                act, state = model.predict(obs[None], state=state, episode_start=start, deterministic=True)
+                act = act[0]
+            start = np.zeros((1,), dtype=bool)
+            obs, r, d, t, info = env.step(act)
+            if d or t:
+                break
+        per[mode][1] += 1
+        per[mode][0] += int(info["success"])
+        out["success"] += info["success"] / n
+        if info["outcome"] in ("hit_pedestrian", "stuck", "timeout"):
+            out[info["outcome"]] += 1.0 / n
+        for key in ("road_s", "red_s", "lawn_s", "bumps", "near_s", "wrong"):
+            out[key] += info[key] / n
+        out["time_s"] += info["steps"] * 0.25 / n
+    for m in MODES:
+        out[m] = per[m][0] / max(per[m][1], 1)
+    return out
+
+
+def train_porter(a):
+    """Porter bots (the LMH-3 hub's Mini Delivery Pods): one driving brain shared by
+    the three bots, pure RL on the sidewalks (env_porter.py). RecurrentPPO; the
+    curriculum lengthens the trips (straight-line cap) when 70 % succeed.
+    ポーター走行ブレイン（純粋 RL）。成功率 70 % で距離を伸ばす。"""
+    from sb3_contrib import RecurrentPPO
+    from stable_baselines3.common.callbacks import BaseCallback
+    from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor
+    import torch
+    torch.set_num_threads(4)
+    os.makedirs(os.path.join(CKPT, "porter"), exist_ok=True)
+    resume = (a.checkpoint or latest("porter")) if a.resume else None
+    dist = a.dist or 30.0
+    if resume and os.path.exists(resume[:-4] + ".json"):
+        with open(resume[:-4] + ".json") as f:
+            j = json.load(f)
+        if not a.dist:
+            dist = j.get("dist", dist)
+        if j.get("ped_obs") and not a.ped_obs:
+            # the brain has the four pedestrian inputs: keep them / 再開元は歩行者入力あり：維持
+            print("[porter] checkpoint has ped_obs: keeping it on / 再開元に合わせ ped_obs を維持", flush=True)
+            a.ped_obs = True
+        if not a.hub_geom:
+            a.hub_geom = j.get("hub_geom", "practice")      # keep the checkpoint's hub / 再開元のハブ形状
+        if a.ped_yield is None:
+            a.ped_yield = j.get("ped_yield", 1.0)
+    a.hub_geom = a.hub_geom or "practice"
+    a.ped_yield = 1.0 if a.ped_yield is None else a.ped_yield
+    print("[porter] hub geometry %s, pedestrians yielding %.0f %% / ハブ形状・よける歩行者" % (a.hub_geom, 100 * a.ped_yield),
+          flush=True)
+    venv = VecMonitor(SubprocVecEnv([make_porter(a.map, 5000 + a.seed * 100 + i, dist, a.ped_obs, a.hub_geom, a.ped_yield)
+                                     for i in range(a.envs)]))
+    if resume:
+        model = RecurrentPPO.load(resume, env=venv, device="cpu")
+        if a.lr:                                   # a smaller step after a collapse / 崩壊後は学習率を下げる
+            model.learning_rate = a.lr
+            model.lr_schedule = lambda _: a.lr
+        if a.ent_coef is not None:                 # load() keeps the file's otherwise / 指定時は上書き
+            model.ent_coef = float(a.ent_coef)
+    else:
+        model = RecurrentPPO("MlpLstmPolicy", venv, n_steps=512, batch_size=4096, n_epochs=5,
+                             learning_rate=a.lr or 3e-4, gamma=0.995, gae_lambda=0.95,
+                             ent_coef=0.005 if a.ent_coef is None else a.ent_coef, clip_range=0.2,
+                             device="cpu", verbose=0, seed=a.seed,
+                             policy_kwargs={"lstm_hidden_size": 256, "net_arch": [256, 256]})
+    def _porter_state(**kw):                      # its own status file (the dashboard reads it) / 専用の状態ファイル
+        kw["t"] = time.time()
+        p = os.path.join(RES, "train_state_porter.json")
+        with open(p + ".tmp", "w") as f:
+            json.dump(kw, f, default=float)
+        os.replace(p + ".tmp", p)
+
+    prog = os.path.join(RES, "porter_progress.csv")
+    new_file = not os.path.exists(prog) or not resume
+    pf = open(prog, "w" if new_file else "a", newline="")
+    pw = csv.writer(pf)
+    cols = ["success", "door", "lobby", "return", "hit_pedestrian", "stuck", "timeout", "road_s", "red_s",
+            "lawn_s", "bumps", "near_s", "wrong", "time_s"]
+    if new_file:
+        pw.writerow(["steps", "wall_s", "map", "dist"] + cols + ["rule_success", "ep_reward"])
+    t0 = time.time()
+    deadline = t0 + a.hours * 3600.0
+    rule_cache = {}
+
+    class Cb(BaseCallback):
+        def __init__(self):
+            super().__init__()
+            self.next_eval = model.num_timesteps + a.eval_every
+
+        def _on_step(self):
+            nonlocal dist
+            if self.num_timesteps >= self.next_eval:
+                self.next_eval += a.eval_every
+                k = evaluate_porter(self.model, a.map, dist, n=36, hub_geom=a.hub_geom, ped_yield=a.ped_yield)
+                key = round(dist, 1)
+                if key not in rule_cache:
+                    rule_cache[key] = evaluate_porter(None, a.map, dist, n=36, rule=True, hub_geom=a.hub_geom,
+                                                     ped_yield=a.ped_yield)["success"]
+                rew = [e["r"] for e in self.model.ep_info_buffer] if self.model.ep_info_buffer else [0]
+                pw.writerow([self.num_timesteps, round(time.time() - t0), a.map, round(dist, 1)]
+                            + [round(k[c], 3) for c in cols] + [round(rule_cache[key], 3), round(float(np.mean(rew)), 1)])
+                pf.flush()
+                path = os.path.join(CKPT, "porter", "step_%09d.zip" % self.num_timesteps)
+                self.model.save(path)
+                with _atomic_open(path[:-4] + ".json") as f:
+                    json.dump(dict(k, steps=self.num_timesteps, dist=dist, map=a.map, rule_success=rule_cache[key],
+                                   ped_obs=a.ped_obs, hub_geom=a.hub_geom, ped_yield=a.ped_yield), f)
+                if k["success"] >= 0.7 and dist < a.dist_max:          # longer trips / 距離を伸ばす
+                    dist = min(a.dist_max, dist * 1.3)
+                    self.training_env.env_method("__setattr__", "dist", dist)
+                _porter_state(brain="porter", running=True, steps=self.num_timesteps, dist=dist, last=k,
+                            checkpoint=path, started=t0, deadline=deadline, map=a.map)
+                print("[train] porter %d steps  dist %.0f m  success %.0f%% (door %.0f lobby %.0f dock %.0f)  "
+                      "rule %.0f%%  hit %.0f%%  road %.1f s  red %.1f s" % (
+                          self.num_timesteps, dist, 100 * k["success"], 100 * k["door"], 100 * k["lobby"],
+                          100 * k["return"], 100 * rule_cache[key], 100 * k["hit_pedestrian"], k["road_s"],
+                          k["red_s"]), flush=True)
+            return time.time() < deadline and not os.path.exists(os.path.join(RES, "STOP_porter"))
+
+    _porter_state(brain="porter", running=True, steps=model.num_timesteps, dist=dist, started=t0, deadline=deadline,
+                map=a.map)
+    try:
+        model.learn(total_timesteps=10 ** 10, callback=Cb(), reset_num_timesteps=not resume)
+    finally:
+        path = os.path.join(CKPT, "porter", "step_%09d.zip" % model.num_timesteps)
+        model.save(path)
+        with _atomic_open(path[:-4] + ".json") as f:
+            json.dump({"steps": model.num_timesteps, "dist": dist, "map": a.map, "ped_obs": a.ped_obs,
+                       "hub_geom": a.hub_geom, "ped_yield": a.ped_yield}, f)
+        _porter_state(brain="porter", running=False, steps=model.num_timesteps, dist=dist, checkpoint=path, map=a.map)
+        pf.close()
+        venv.close()
+
+
 ENV_MODULE = {"fleet": "rl_delivery.env_fleet", "drive": "rl_delivery.env_drive", "nav": "rl_delivery.env_nav",
-              "mission": "rl_delivery.env_mission", "flight": "rl_delivery.env_flight"}
+              "mission": "rl_delivery.env_mission", "flight": "rl_delivery.env_flight",
+              "porter": "rl_delivery.env_porter"}
 
 
 def _record_run(a, phase, run_id=None, started=None):
@@ -951,7 +1162,7 @@ def _record_run(a, phase, run_id=None, started=None):
         except Exception:
             commit, dirty = "", None
         os.makedirs(os.path.join(rdir, run_id), exist_ok=True)
-        with open(os.path.join(rdir, run_id, "config.json"), "w") as f:
+        with _atomic_open(os.path.join(rdir, run_id, "config.json")) as f:
             json.dump({"run_id": run_id, "args": vars(a), "started": time.strftime("%Y-%m-%d %H:%M:%S"),
                        "git_commit": commit, "uncommitted_changes": dirty, "env_constants": consts}, f, indent=1,
                       default=str)
@@ -974,7 +1185,7 @@ def _record_run(a, phase, run_id=None, started=None):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--brain", choices=["flight", "mission", "nav", "fleet", "drive"], default="flight")
+    ap.add_argument("--brain", choices=["flight", "mission", "nav", "fleet", "drive", "porter"], default="flight")
     ap.add_argument("--round-steps", type=int, default=200000)
     ap.add_argument("--map", default="OitaKosen")
     ap.add_argument("--hours", type=float, default=3.0)
@@ -987,9 +1198,26 @@ def main():
     ap.add_argument("--dist", type=float, default=0.0, help="Override curriculum distance (m)")
     ap.add_argument("--geo-progress", action="store_true",
                     help="nav: progress reward measured round the no-fly zones (shortest legal path) / 迂回距離で進捗を測る")
+    ap.add_argument("--goal-route", action="store_true",
+                    help="nav: the goal in the observation points at the next corner of the shortest legal path "
+                         "round the no-fly zones (same size, resumable) / 観測の目標を迂回経路の次の角に")
+    ap.add_argument("--route-margin", type=float, default=None,
+                    help="nav: GeoRoute corners this far outside the no-fly zones in m (default: the resumed "
+                         "checkpoint's, else 1.0 = the old value); stored in the checkpoint JSON, the CARLA "
+                         "bridge reads it / 経路の角の区域からの余白 [m]（チェックポイント JSON に保存）")
     ap.add_argument("--detour-share", type=float, default=0.0,
                     help="nav: share of practice trips whose straight line crosses a no-fly zone (0-1) / 迂回練習の割合")
     ap.add_argument("--wind-level", type=float, default=None, help="Override wind level (0.0-1.0)")
+    ap.add_argument("--ped-obs", action="store_true", help="porter: four extra pedestrian inputs (nearest distance, "
+                    "closing speed, time to contact, in my path) / 歩行者の追加観測")
+    ap.add_argument("--dist-max", type=float, default=800.0, help="porter: longest trips of the curriculum (m) "
+                    "/ ポーターの最長距離")
+    ap.add_argument("--hub-geom", default="", choices=["", "practice", "lmh3"],
+                    help="porter: hub in the practice world, practice (bays 1.0 m apart) or lmh3 (the real LMH-3, "
+                         "0.66 m); default: the resumed checkpoint's, else practice / ポーターのハブ形状")
+    ap.add_argument("--ped-yield", type=float, default=None,
+                    help="porter: share of pedestrians that stop / step aside for the bot, the rest walk on like "
+                         "CARLA's walkers (default: the resumed checkpoint's, else 1.0) / よける歩行者の割合")
     ap.add_argument("--checkpoint", default="", help="nav: start from this checkpoint file (not the newest) "
                     "/ 指定チェックポイントから再開")
     ap.add_argument("--ent-coef", type=float, default=None, help="nav (PPO): entropy bonus, default 0.005 "
@@ -1028,6 +1256,8 @@ def _dispatch(a):
         train_mission(a)
     elif a.brain == "nav":
         train_nav(a)
+    elif a.brain == "porter":
+        train_porter(a)
     else:
         train_flight(a)
 

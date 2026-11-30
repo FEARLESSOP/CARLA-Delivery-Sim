@@ -643,6 +643,7 @@ class MiniPod(object):
         self.t = 0.0
         self.handover_t = None
         self.pad = None              # station pad M1..M3 while on a pad trip / 充電パッド番号
+        self.rl = None               # delivery/porter_bridge.PorterBridge: the RL brain drives the legs / RL 走行
         self._in_step, self._outside = False, []
 
     # -- helpers
@@ -683,7 +684,17 @@ class MiniPod(object):
         self.flag.ramp(t + 0.9, 0.8, 1.0)
         self._emit("out")
 
-    def go_home(self, t, route, parked=True):
+    def go_home(self, t, route, parked=True, env=None):
+        if self.rl is not None:
+            # the porter brain drives back to the bay, only to a parked hub (it reverses into
+            # its bay); otherwise wait until the hub parks (the crew sends it home then)
+            # RL は停車中のハブのベイへ戻る。走行中はハブの停車を待つ
+            if parked and env is not None and self.rl.begin(self, "return", t, env):
+                self.status, self._home_parked = RETURNING, True
+                self.moves = [{"k": "rl"}]
+            else:
+                self.status, self.moves, self.speed = WAITING, [], 0.0
+            return
         self.status = RETURNING
         self.set_path(route)
         self._home_parked = parked
@@ -803,6 +814,20 @@ class MiniPod(object):
                     self.path, self.i = self.moves[0]["pts"], 0
         elif k == "handover":
             self._handover(t, env, m)
+        elif k == "rl":                     # the porter brain drives / ポーターの脳が運転
+            r = self.rl.step(self, t, dt, env)
+            if r == "delivered":
+                self.status, self.speed = HANDOVER, 0.0
+                self.moves = [{"k": "handover"}]
+            elif r == "near_bay":
+                self.status = DOCKING        # the crew opens the bay door / 扉を開ける
+            elif r == "docked":
+                self.status, self.speed, self.moves = DOCKING, 0.0, []
+                dock, yaw, _ = env.crew.bay_world(self, env)
+                self.x, self.y, self.z = dock
+            elif r in ("lost", "hit"):
+                self.force_fault(t, "rl_lost" if r == "lost" else "hit_pedestrian")
+                return
         if not self.moves:
             self._moves_done(t, env)
         return
@@ -988,6 +1013,11 @@ class MiniPod(object):
         if st == STUCK:
             st = self.status = self._resume or TO_DOOR
             self._resume = None
+        if st == ROLLING_OUT and self.rl is not None and self.rl.begin(self, "deliver", t, env):
+            self.status = TO_DOOR
+            self._emit("clear")
+            self.moves = [{"k": "rl"}]
+            return
         if st == ROLLING_OUT:
             self.status = TO_DOOR
             self._emit("clear")
@@ -1037,6 +1067,10 @@ class MiniPod(object):
 
 
 # -- the hub's crew: which pod goes where / ハブの指令 --------------------------------
+# a failed parcel is taken over by another pod at most this often, then the order fails
+# (11-27: one order was retried 6 times) / 救援は注文ごとに最大 2 回、その後は失敗
+MAX_RESCUES = 2
+
 class HubCrew(object):
     """Runs a hub's three pods at its stops (server-free).
 
@@ -1058,6 +1092,7 @@ class HubCrew(object):
         self.deferred = []           # out of pod range from here / 範囲外
         self.cycle = None            # {"t0", "bays": {i: (pod, order, mission, route)}, "out": {i: t}}
         self.rescues = []            # [{"order", "pos", "t"}] parcels on crashed pods / 故障機の荷物
+        self.rescue_n = {}           # id(order) -> rescues sent (cap MAX_RESCUES) / 注文ごとの救援回数
         self.phase = "idle"
         self.home = None             # (x, y, z): where pods return while the hub drives / 合流点
         self.meet = None
@@ -1128,7 +1163,7 @@ class HubCrew(object):
             for e in p.step(t, dt, env):
                 self._pod_event(t, e, env)
         for p in self.pods:                        # door for pods coming home / 帰還時の扉
-            if p.status == DOCKING and p.moves and p.moves[0]["k"] in ("spin", "wait_door"):
+            if p.status == DOCKING and p.moves and p.moves[0]["k"] in ("spin", "wait_door", "rl"):
                 self.mech.open_door(t, p.bay - 1)
             if p.status == CRASHED and t - (p.down_t or t) > self.hz.recover_s:
                 self._recover(t, p, env)
@@ -1234,14 +1269,14 @@ class HubCrew(object):
     def _send_home(self, t, p, env):
         dock, yaw, foot = self.bay_world(p, env)
         if math.hypot(p.x - foot[0], p.y - foot[1]) < 0.3:
-            p.go_home(t, [foot], parked=True)
+            p.go_home(t, [foot], parked=True, env=env)
             return
         r = env.route(p, p.pos, foot)
         if not r:
             r = [foot]
         x, y, _, hyaw = env.hub_pose()
         r = list(reversed(join_hub(list(reversed(r)), (x, y), hyaw, foot, half=self._half(env))))
-        p.go_home(t, r, parked=True)
+        p.go_home(t, r, parked=True, env=env)
 
     def _pod_event(self, t, e, env):
         p, ev = e["pod"], e["ev"]
@@ -1286,7 +1321,10 @@ class HubCrew(object):
             p.dock_now(t, dock, yaw)
         elif ev == "fault":
             if p.order is not None and not p.parcel_out:
-                self.rescues.append({"order": p.order, "pos": p.pos, "t": t})
+                n = self.rescue_n.get(id(p.order), 0)
+                if n < MAX_RESCUES:            # else the order fails when this pod is recovered
+                    self.rescues.append({"order": p.order, "pos": p.pos, "t": t})   # 上限後は回収時に失敗
+                    self.rescue_n[id(p.order)] = n + 1
             if self.station is not None:           # its pad is free again; the trip ends at recovery
                 for pad in self.station["pads"]:   # パッドを空ける（回収で終了）
                     if pad["pod"] is p:

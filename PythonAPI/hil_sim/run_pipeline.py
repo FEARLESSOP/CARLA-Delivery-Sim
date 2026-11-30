@@ -39,6 +39,10 @@ VENV_PY = CARLA_ROOT / "carla-venv" / "bin" / "python"
 UTIL_DIR = CARLA_ROOT / "PythonAPI" / "util"
 CONTROL_SCRIPT = BASE_DIR / "manual_control_steeringwheel G923.py"
 FFB_SCRIPT = BASE_DIR / "carla_ffb.py"
+# playable delivery: the player's window (play mode "delivery") / 配送プレイの窓
+PLAY_SCRIPT = BASE_DIR / "play_delivery.py"
+# free-roam drone: an FPV quad to fly around (play mode "drone") / ドローン自由飛行の窓
+PLAY_DRONE_SCRIPT = BASE_DIR / "play_drone.py"
 # F5 map switch: request file + exit code shared with the driving window
 # F5 のマップ切替：運転ウィンドウと共有する依頼ファイルと終了コード
 sys.path.insert(0, str(BASE_DIR))
@@ -51,6 +55,12 @@ import pipeline_control  # noqa: E402
 # the charging-station spots placed on the City Map (read only) / 地図上の充電所地点（読むだけ）
 from delivery import zones as delivery_zones  # noqa: E402
 DATA_DIR = BASE_DIR / "data"                        # simulation database / シミュレーションデータの保存先
+# the tick master's liveness file (generate_traffic.HEARTBEAT_PATH); a module
+# constant so the end-to-end tests point it elsewhere: they used to delete the
+# LIVE file and the running pipeline restarted its tick master (2026-11-27)
+# ティックマスタの死活ファイル。テストが本番のファイルを消してティックマスタが
+# 再起動されたため、テストで差し替えられるようモジュール定数にする
+HEARTBEAT_PATH = BASE_DIR / "traffic_heartbeat.json"
 
 
 def charge_station_args(n, mode, map_name, zones_path=None):
@@ -465,7 +475,13 @@ def signal_group(proc, sig):
         proc.send_signal(sig)
         return
     try:
-        os.killpg(os.getpgid(proc.pid), sig)
+        try:
+            pgid = os.getpgid(proc.pid)
+        except OSError:
+            # the leader already exited: its group (start_new_session) still has its pid
+            # リーダー終了後もグループ ID は pid のまま
+            pgid = proc.pid
+        os.killpg(pgid, sig)
     except (ProcessLookupError, PermissionError, OSError):
         try:
             proc.send_signal(sig)
@@ -506,6 +522,9 @@ def main():
     p.add_argument("--no-road-overlay", action="store_true",
                    help="do not start road_overlay.py (the O key / dashboard card that "
                         "draws the road logic around your car) / 道路ロジック表示を起動しない")
+    p.add_argument("--no-ue-keys", action="store_true",
+                   help="do not start ue_keys.py (O, C, F5, pod-camera keys in the CarlaUE4 "
+                        "window) / CarlaUE4 ウインドウのキー補助を起動しない")
     p.add_argument("--dashboard-port", type=int, default=5000)
     p.add_argument("--external-dashboard", action="store_true",
                    help="the dashboard is already running (the launcher started it): "
@@ -563,6 +582,8 @@ def main():
                    help='Extra options for delivery_sim.py, e.g. '
                         '"--first-now --drone-prob 0.7" '
                         '/ delivery_sim.py への追加オプション')
+    p.add_argument("--policy-porter", default="off", choices=("off", "latest"),
+                   help="Mini Pods (porter bots) driven by the trained porter brain / ミニポッドを RL で走らせる")
     p.add_argument("--policy-nav", default="off", choices=("off", "latest"),
                    help="drone navigation RL brain (off: rule-based, latest: trained model) / ドローン航法ブレイン")
     p.add_argument("--policy-drive", default="off", choices=("off", "latest"),
@@ -587,11 +608,27 @@ def main():
                    help="Do not open the manual driving window (no car of yours): the "
                         "CarlaUE4 window is the main view; stop from the dashboard / "
                         "手動運転ウィンドウを開かない（CARLA ウィンドウが主画面）")
+    p.add_argument("--play-delivery", action="store_true",
+                   help="Play mode delivery: you drive LastMile pod 1 and fly its drone in "
+                        "play_delivery.py (gamepad / keyboard), which becomes the session's "
+                        "main window; forces at least 1 pod, no force feedback "
+                        "/ 手動配送：play_delivery.py でポッド 1 を運転しドローンを操縦（主画面）")
+    p.add_argument("--play-drone", action="store_true",
+                   help="Play mode drone: fly a free-roam FPV drone in play_drone.py "
+                        "(gamepad / keyboard; ANGLE / ACRO 3D, first / third person), which "
+                        "becomes the session's main window; no force feedback "
+                        "/ ドローン自由飛行：play_drone.py で FPV ドローンを操縦（主画面）")
     p.add_argument("--keyboard", action="store_true",
                    help="Drive with W/A/S/D instead of the G923 wheel "
                         "(automatic anyway when no wheel is detected) "
                         "/ G923ホイールの代わりにW/A/S/Dで運転する"
                         "（ホイール未検出時は自動で有効）")
+    p.add_argument("--drive-input", choices=["auto", "wheel", "gamepad", "keyboard"], default="auto",
+                   help="Driving window input: auto = wheel, else gamepad, else keyboard; "
+                        "wheel / gamepad = that device even with the other plugged in; "
+                        "keyboard = W/A/S/D (same as --keyboard) "
+                        "/ 運転の入力：auto はホイール→パッド→キーボード、wheel / gamepad はその機器、"
+                        "keyboard は W/A/S/D")
     p.add_argument("--no-log", action="store_true",
                    help="Disable dashboard CSV session logging")
     p.add_argument("--no-sim", action="store_true",
@@ -620,6 +657,9 @@ def main():
                         "of only those within 70 m of the hero (much more "
                         "CPU) / hero から70m以内だけでなく町中の全車両に"
                         "物理演算を行う（CPU負荷は大幅に増加）")
+    p.add_argument("--offscreen", action="store_true",
+                   help="CarlaUE4 without its window (-RenderOffScreen); clients and "
+                        "sensors still render / CARLA ウィンドウを開かずに描画")
     p.add_argument("--carla-args", default="",
                    help='Extra args for CarlaUE4.sh, e.g. "-quality-level=Low"')
     p.add_argument("--gpu", choices=("auto", "nvidia", "off"), default="auto",
@@ -656,6 +696,24 @@ def main():
     if args.no_traffic:
         args.vehicles = args.walkers = args.cyclists = 0
         args.no_traffic = False
+
+    # playable delivery: the player's pod is van 1, so at least one pod; the play
+    # window replaces the driving window (no car of yours, no force feedback)
+    # 手動配送：プレイヤーのポッドは 1 号車（最低 1 台）。運転窓の代わりにプレイ窓
+    if args.play_delivery:
+        args.delivery = max(1, args.delivery)
+        args.no_manual_control = True
+    # free-roam drone: the drone window replaces the driving window (no car of
+    # yours, no force feedback); delivery and traffic run as configured
+    # ドローン自由飛行：運転窓の代わりにドローン窓（配送・交通は設定どおり）
+    if args.play_drone and args.play_delivery:
+        print("[pipeline] --play-drone and --play-delivery: playing the delivery "
+              "/ 両方指定のため手動配送を優先")
+        args.play_drone = False
+    if args.play_drone:
+        args.no_manual_control = True
+    # the play window's process name (None: no play window) / プレイ窓のプロセス名
+    play_name = "play_delivery" if args.play_delivery else "play_drone" if args.play_drone else None
 
     if not VENV_PY.exists():
         print("[pipeline] ERROR: venv python not found at %s" % VENV_PY)
@@ -777,6 +835,15 @@ def main():
             # The rig has no audio; the UE4 mixer thread is pure CPU.
             # 本環境は音声を使わない。UE4のミキサースレッドはCPUのみを消費する。
             cmd.append("-nosound")
+            # No CarlaUE4 window: it still renders off-screen, so camera sensors
+            # (the driving / delivery / drone windows, sensor viewer) keep working.
+            # CARLA ウィンドウなし（オフスクリーン描画、カメラは動く）。
+            if args.offscreen:
+                cmd.append("-RenderOffScreen")
+                if args.no_manual_control and not (getattr(args, "play_delivery", False)
+                                                   or getattr(args, "play_drone", False)):
+                    print("[pipeline] CARLA window off and no play window: only the dashboard "
+                          "shows the session / CARLA 窓もプレイ窓もなし（ダッシュボードのみ）")
             if args.carla_args:
                 cmd += args.carla_args.split()
             gpu_env = nvidia_offload_env(args.gpu)
@@ -830,8 +897,9 @@ def main():
         # マスタを取り戻すため、再起動で停止したワールドが実際に復帰する。
         # よって回数に余裕を持たせる。
         restart_left = {}
-        heartbeat = BASE_DIR / "traffic_heartbeat.json"
+        heartbeat = HEARTBEAT_PATH
         watchdog_armed_at = float("inf")
+        hb_missing_since = None          # when the heartbeat file went missing / 心拍ファイル消失時刻
 
         # The dashboard keeps its port across map switches, so an open
         # browser tab reconnects to the same URL.
@@ -925,13 +993,26 @@ def main():
                                        map_name or current_map)
             if getattr(args, "policy_nav", "") and args.policy_nav != "off":
                 cmd += ["--policy-nav", args.policy_nav]
+            if getattr(args, "policy_porter", "") and args.policy_porter != "off":
+                cmd += ["--policy-porter", args.policy_porter]
             if getattr(args, "policy_drive", "") and args.policy_drive != "off":
                 cmd += ["--policy-drive", args.policy_drive]
             if getattr(args, "paper1_recovery", "off") != "off":
                 cmd += ["--paper1-recovery", args.paper1_recovery, "--paper1-seed", str(args.paper1_seed)]
+            if args.play_delivery:
+                # van 1 is the player's (delivery/player.py) / 1 号車はプレイヤー
+                cmd += ["--player-pod", "1"]
             if args.delivery_args:
                 cmd += shlex.split(args.delivery_args)
             return cmd
+
+        def play_cmd():
+            """The play window: playable delivery (play mode "delivery") or the
+            free-roam drone ("drone"). / プレイ窓（配送プレイかドローン自由飛行）。"""
+            script = PLAY_SCRIPT if args.play_delivery else PLAY_DRONE_SCRIPT
+            return [str(VENV_PY), str(script),
+                    "--host", args.host, "--port", str(args.port),
+                    "--res", args.control_res, "--fps", str(args.fps or 60)]
 
         def mc_cmd(start_vehicle):
             """The driving window for the current options. / 運転ウィンドウのコマンド。"""
@@ -956,8 +1037,9 @@ def main():
             # cars would join a TM that is never stepped (they stand still).
             # hero の自動運転は別ポートの TM を使う（交通車両が動かなくなるため）。
             cmd += ["--tm-port", str(args.tm_port + 1)]
-            if args.keyboard:
-                cmd.append("--keyboard")
+            drive_input = "keyboard" if args.keyboard else args.drive_input
+            if drive_input != "auto":
+                cmd += ["--input", drive_input]
             return cmd
 
         def start_clients(map_name, start_vehicle):
@@ -976,7 +1058,7 @@ def main():
                                  "agent": 3, "delivery": 3,
                                  "ffb": 3, "traction_fx": 3,
                                  "signal_timing": 3, "weather_cycle": 3,
-                                 "road_overlay": 3})
+                                 "road_overlay": 3, "ue_keys": 3, "play_delivery": 3, "play_drone": 3})
             watchdog_armed_at = float("inf")
 
             if not args.no_traffic:
@@ -1092,6 +1174,14 @@ def main():
                 helper_cmds["road_overlay"] = cmd
                 children.append((launch(cmd, BASE_DIR, "road_overlay"), "road_overlay"))
 
+            if not args.no_ue_keys and not args.offscreen:
+                # World keys in the CarlaUE4 window (O overlay, C weather, F5 map, pod
+                # camera): Unreal's window gives no client its keyboard (world_keys.py)
+                # CarlaUE4 ウインドウで O・C・F5・カメラのキーを使えるようにする
+                cmd = [str(VENV_PY), "ue_keys.py", "--host", args.host, "--port", str(args.port)]
+                helper_cmds["ue_keys"] = cmd
+                children.append((launch(cmd, BASE_DIR, "ue_keys"), "ue_keys"))
+
             profile = map_signal_timing(map_name)
             if profile is not None:
                 # Real signal timing (maps.json "signal_timing"): cycle and
@@ -1110,6 +1200,13 @@ def main():
             # オプション、F5 切替後はそれまでにユーザーが開閉した状態）。
             windows.start_wanted(children)
 
+            if play_name:
+                # the player's window (delivery or drone) is the session's main
+                # window: closing it ends the session like the driving window; a
+                # crash restarts it / プレイ窓が主画面（閉じると終了、クラッシュは再起動）
+                mc = launch(play_cmd(), BASE_DIR, play_name)
+                children.append((mc, play_name))
+                return mc
             if args.no_manual_control:
                 print("[pipeline] manual driving window off: the CarlaUE4 window is the "
                       "main view (Q / E follow pods and drones); stop from the dashboard "
@@ -1172,10 +1269,12 @@ def main():
             "traction_fx": lambda: [str(VENV_PY), "traction_fx.py", "--host", args.host, "--port", str(args.port)],
             "weather_cycle": lambda: [str(VENV_PY), "weather_cycle.py", "--host", args.host, "--port", str(args.port)],
             "road_overlay": lambda: [str(VENV_PY), "road_overlay.py", "--host", args.host, "--port", str(args.port)],
+            "ue_keys": lambda: [str(VENV_PY), "ue_keys.py", "--host", args.host, "--port", str(args.port)],
         }
         helper_flags = {"ffb": ("ffb", True), "traction_fx": ("no_traction_fx", False),
                         "weather_cycle": ("no_weather_cycle", False),
-                        "road_overlay": ("no_road_overlay", False)}
+                        "road_overlay": ("no_road_overlay", False),
+                        "ue_keys": ("no_ue_keys", False)}
 
         def write_state(phase):
             # the last known state (every child is polled elsewhere each loop;
@@ -1190,6 +1289,9 @@ def main():
                 "ffb": args.ffb, "traction_fx": not args.no_traction_fx,
                 "weather_cycle": not args.no_weather_cycle,
                 "road_overlay": not args.no_road_overlay, "running": alive,
+                "play_mode": "delivery" if args.play_delivery else
+                             "drone" if args.play_drone else
+                             "none" if args.no_manual_control else "driving",
                 "launcher": bool(args.external_dashboard)})
 
         def restart_child(name, cmd, grace):
@@ -1235,6 +1337,8 @@ def main():
                 restart_child("generate_traffic", traffic_cmd(current_map), 20.0)
             elif a == "delivery":
                 args.delivery = max(0, int(req.get("vans", 0)))
+                if args.play_delivery:      # the player's pod stays / プレイヤーのポッドは残す
+                    args.delivery = max(1, args.delivery)
                 if req.get("lmh") is not None:          # optional: older requests keep the hubs / 省略可
                     args.minipod_hubs = max(0, min(6, int(req["lmh"])))
                 # charging stations, optional like lmh / 充電ステーション（省略可）
@@ -1261,7 +1365,8 @@ def main():
             elif a == "map" and req.get("map"):
                 pending["map"] = str(req["map"])
                 signal_group(mc, signal.SIGTERM)
-            elif a == "vehicle" and req.get("vehicle") and isinstance(mc, NoDrivingWindow):
+            elif a == "vehicle" and req.get("vehicle") and (isinstance(mc, NoDrivingWindow)
+                                                             or play_name):
                 start_vehicle = str(req["vehicle"])       # used when the window is turned on / 次回用
             elif a == "vehicle" and req.get("vehicle"):
                 start_vehicle = str(req["vehicle"])
@@ -1276,6 +1381,8 @@ def main():
                         windows.open(children, name)
                     elif not on:
                         windows.close(children, name)
+                elif name == "ffb" and on and args.no_manual_control:
+                    print("[pipeline] no car of yours -> no force feedback / 自車なしのため FFB なし")
                 elif name in helper_builders:
                     flag, positive = helper_flags[name]
                     setattr(args, flag, on if positive else not on)
@@ -1290,6 +1397,29 @@ def main():
                 signal_group(mc, signal.SIGTERM)
             return mc
 
+        def revive_play_window():
+            """The play window exited: restart it after a crash (rc != 0, no stop
+            or map switch pending, restarts left); True = restarted, keep
+            supervising. / プレイ窓のクラッシュ時に再起動（True なら監視を続ける）。"""
+            nonlocal mc
+            if not play_name or isinstance(mc, NoDrivingWindow):
+                return False
+            rc_ = mc.returncode
+            if rc_ in (0, None) or pending["stop"] or pending["map"]:
+                return False
+            if restart_left.get(play_name, 0) <= 0:
+                print("[pipeline] %s died (rc=%s), no restarts left -> shutting "
+                      "down / 再起動回数を使い切った" % (play_name, rc_))
+                return False
+            restart_left[play_name] -= 1
+            print("[pipeline] %s died (rc=%s) -> restarting (%d restart(s) left) "
+                  "/ プレイ窓を再起動" % (play_name, rc_, restart_left[play_name]))
+            children[:] = [c for c in children if c[0] is not mc]
+            mc = launch(play_cmd(), BASE_DIR, play_name)
+            children.append((mc, play_name))
+            return True
+
+        mc = None
         current_map = args.map or world_map_name(args.host, args.port)
         start_vehicle = args.start_vehicle
         while True:
@@ -1298,7 +1428,7 @@ def main():
 
             # Supervise: wait for manual_control, restart crashed helpers.
             # 監視: manual_control の終了を待ち、落ちた補助プロセスを再起動する。
-            while mc.poll() is None:
+            while mc.poll() is None or revive_play_window():
                 time.sleep(1.0)
                 req = control.take()
                 if req is not None:
@@ -1402,6 +1532,14 @@ def main():
                 if ("generate_traffic" in helper_cmds and args.stall_timeout > 0
                         and time.time() > watchdog_armed_at):
                     age = heartbeat_age(heartbeat)
+                    if age is None:
+                        # a missing file counts only after stall_timeout (something outside
+                        # may have deleted it) / ファイル消失は stall_timeout 経過後のみ停止扱い
+                        hb_missing_since = hb_missing_since or time.time()
+                        if time.time() - hb_missing_since <= args.stall_timeout:
+                            age = 0.0
+                    else:
+                        hb_missing_since = None
                     if age is None or age > args.stall_timeout:
                         for i, (proc, name) in enumerate(children):
                             if name != "generate_traffic":

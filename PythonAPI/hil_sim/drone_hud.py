@@ -20,6 +20,30 @@ GREEN, AMBER, RED = (120, 255, 140), (255, 196, 64), (255, 80, 80)
 GRID, BACK, TEXT = (170, 180, 195), (0, 0, 0, 140), (235, 235, 235)
 
 
+_BACKS = {}          # radius / label size -> the shaded backing surface, made once / 背景面は一度だけ作る
+
+
+def _back(key, make):
+    surf = _BACKS.get(key)
+    if surf is None:
+        if len(_BACKS) > 64:        # window resizes: keep the cache small / キャッシュを小さく保つ
+            _BACKS.clear()
+        surf = _BACKS[key] = make()
+    return surf
+
+
+def _ring_back(r):
+    back = pygame.Surface((2 * r + 6, 2 * r + 6), pygame.SRCALPHA)
+    pygame.draw.circle(back, BACK, (r + 3, r + 3), r + 3)
+    return back
+
+
+def _label_back(size):
+    bg = pygame.Surface(size, pygame.SRCALPHA)
+    bg.fill(BACK)
+    return bg
+
+
 def tilt_color(pitch, roll):
     t = math.hypot(pitch, roll)
     return GREEN if t < LEVEL_DEG else AMBER if t < STRONG_DEG else RED
@@ -30,9 +54,7 @@ def draw_tilt(surface, center, radius, pitch, roll, font=None, label=True):
     right side down (CARLA, degrees). / 傾き表示を描く。"""
     cx, cy = int(center[0]), int(center[1])
     r = int(radius)
-    back = pygame.Surface((2 * r + 6, 2 * r + 6), pygame.SRCALPHA)
-    pygame.draw.circle(back, BACK, (r + 3, r + 3), r + 3)
-    surface.blit(back, (cx - r - 3, cy - r - 3))
+    surface.blit(_back(("ring", r), lambda: _ring_back(r)), (cx - r - 3, cy - r - 3))
     pygame.draw.circle(surface, GRID, (cx, cy), r, 1)
     pygame.draw.circle(surface, GRID, (cx, cy), max(2, int(r * LEVEL_DEG / RING_DEG)), 1)   # "level" zone
     pygame.draw.line(surface, GRID, (cx - r, cy), (cx + r, cy), 1)
@@ -50,7 +72,6 @@ def draw_tilt(surface, center, radius, pitch, roll, font=None, label=True):
         txt = "P%+.0f R%+.0f" % (pitch, roll)
         img = font.render(txt, True, TEXT)
         rect = img.get_rect(midtop=(cx, cy + r + 4))
-        bg = pygame.Surface((rect.w + 6, rect.h + 2), pygame.SRCALPHA)
-        bg.fill(BACK)
-        surface.blit(bg, (rect.x - 3, rect.y - 1))
+        size = (rect.w + 6, rect.h + 2)
+        surface.blit(_back(("label", size), lambda: _label_back(size)), (rect.x - 3, rect.y - 1))
         surface.blit(img, rect)

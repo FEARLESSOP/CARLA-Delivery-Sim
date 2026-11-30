@@ -192,6 +192,7 @@ class ObstacleCache(object):
         self._list_t, self._t = -1e9, -1e9
         self.walkers, self.vehicles, self.ext = [], [], {}
         self.near = []
+        self.peds = []        # walkers near the pods: (x, y, heading rad, speed m/s) for the porter brain / 歩行者
 
     def refresh(self, t, centres):
         if t - self._t < 0.1:
@@ -202,9 +203,11 @@ class ObstacleCache(object):
             acts = self.world.get_actors()
             self.walkers = list(acts.filter("walker.pedestrian.*"))
             self.vehicles = [a for a in acts.filter("vehicle.*") if a.id not in self.exclude]
-        out = []
+            ids = {a.id for a in self.vehicles}     # forget the sizes of cars gone (traffic respawns)
+            self.ext = {i: e for i, e in self.ext.items() if i in ids}   # 消えた車の寸法は捨てる
+        out, peds = [], []
         if not centres:
-            self.near = out
+            self.near, self.peds = out, peds
             return
         for kind, actors in (("walker", self.walkers), ("vehicle", self.vehicles)):
             for a in actors:
@@ -223,7 +226,14 @@ class ObstacleCache(object):
                     out.append(("vehicle", x, y, tf.rotation.yaw, e[0], e[1]))
                 else:
                     out.append(("walker", x, y, 0.0, 0.3, 0.3))
-        self.near = out
+                    try:
+                        v = a.get_velocity()                 # client-cached state, no RPC / キャッシュ値
+                        sp = math.hypot(v.x, v.y)
+                        h = math.atan2(v.y, v.x) if sp > 0.05 else math.radians(tf.rotation.yaw)
+                    except RuntimeError:
+                        sp, h = 0.0, math.radians(tf.rotation.yaw)
+                    peds.append((x, y, h, sp))
+        self.near, self.peds = out, peds
 
     def around(self, p, r=6.0):
         return [o for o in self.near if abs(o[1] - p[0]) < r and abs(o[2] - p[1]) < r]
@@ -737,8 +747,24 @@ class LmhVanMixin(object):
         # station's pads (web viewer) / 充電に向かう間・充電中も給電しない
         charging = bool(self.stops) and getattr(self.stops[0], "kind", None) == "charge"
         self.crew.feed = self.energy.level > L.HUB_FEED_MIN and not charging
+        if self.crew.rescues:
+            # never send a pod for the parcel of an order the hub already failed (a flat hub
+            # fails its orders; 2026-11-27 pods were still sent for it, five times)
+            # 既に失敗した注文の荷物を回収しに行かない（電池切れで失敗後も 5 回出ていた）
+            self.crew.rescues = [r for r in self.crew.rescues if _has(self.pending, r["order"])]
         for e in self.crew.step(t, dt, self):
             self._crew_event(t, e)
+        pb = self.shared.get("porter_bridge")
+        if pb is not None and pb.events:              # the porter brain's legs into events.csv / RL の区間を記録
+            mine = {p.id for p in self.crew.pods}
+            keep = []
+            for (et, pid, what, detail) in pb.events:
+                if pid in mine:
+                    p = next(q for q in self.crew.pods if q.id == pid)
+                    self.log(et, what, pos=p.pos, detail="P%d: %s" % (pid, detail))
+                else:
+                    keep.append((et, pid, what, detail))
+            pb.events[:] = keep
         if self.crew.station is not None and self.crew.station_done(t) and not self.parked():
             self.crew.station = None          # the hub left the station without a recall / 呼び戻し無しで出発
         if self.crew.hub_draw:

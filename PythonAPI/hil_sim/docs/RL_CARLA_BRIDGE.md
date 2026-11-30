@@ -49,7 +49,7 @@ get to drive the pods and fly the drones in the real CARLA simulation.
 >   `--policy-recovery` (kept, not valid). Tests: `tests/test_paper1_bridge.py` (no CARLA).
 >   Paper 1 の回収手法を CARLA で動かす：投下ごとにポッドの状況を練習世界に移して手法に聞き、次の tick 以降に反映する。
 > - Checkpoint names `latest` / `auto` resolve to the newest file.
-> - Tests: `tests/test_rl_bridge.py` (no CARLA), `tests/test_bridge_live.py` (needs CARLA).
+> - Tests: `tests/test_rl_bridge.py` (no CARLA), `tests/bridge_live.py` (live script: needs CARLA to itself, refuses while one runs).
 
 ## 1. The idea
 

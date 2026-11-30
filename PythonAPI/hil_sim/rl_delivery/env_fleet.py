@@ -865,6 +865,10 @@ class _View(gym.Env):
     def __init__(self, me, map_name="OitaKosen", seed=None, other=None, other_dir=None):
         self.me = me
         self.W = Fleet(map_name, seed=seed)
+        # seeds of the later days come from the constructor's seed (was the unseeded global
+        # np.random: training days could not be reproduced from --seed; 2026-11-27)
+        # 2 日目以降のシードはコンストラクタのシードから（以前は未シードの np.random で再現不可）
+        self._day_rng = np.random.default_rng(seed)
         self.other = other            # callable(obs, mask) -> action, or None = rule baseline
         # other_dir: the other brain's checkpoint folder; its newest model is
         # loaded at every reset (training in turns) / 相手の最新モデルを毎回読む
@@ -933,7 +937,7 @@ class _View(gym.Env):
                 self._load_other()
             except Exception:
                 self.other = None
-        self.W.reset(seed=seed if seed is not None else int(np.random.randint(1 << 30)))
+        self.W.reset(seed=seed if seed is not None else int(self._day_rng.integers(1 << 30)))
         self.W.requests = []
         self.cur = self._next()
         return self._obs(), {}

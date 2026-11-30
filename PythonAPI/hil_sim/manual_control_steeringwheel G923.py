@@ -490,7 +490,12 @@ class World(object):
 
 
 class DualControl(object):
-    def __init__(self, world, start_in_autopilot, keyboard=False, tm_port=8000, tm_autopilot=False):
+    def __init__(self, world, start_in_autopilot, keyboard=False, tm_port=8000, tm_autopilot=False,
+                 input_mode="auto"):
+        # input_mode: auto (wheel, else gamepad, else keyboard) | wheel | gamepad | keyboard
+        # 入力機器：auto（ホイール→パッド→キーボード）/ wheel / gamepad / keyboard
+        if keyboard:
+            input_mode = "keyboard"
         self._autopilot_enabled = start_in_autopilot
         self._tm_port = tm_port
         # P drives with hero_autopilot.Pilot (lane limits, smooth pedals);
@@ -522,8 +527,10 @@ class DualControl(object):
         self._joystick = None
         pygame.joystick.init()
 
-        if keyboard:
-            print("[control] keyboard mode forced (--keyboard)")
+        if input_mode == "keyboard":
+            print("[control] keyboard mode forced (--input keyboard) / キーボードに固定")
+        elif input_mode == "gamepad":
+            print("[control] gamepad chosen: the wheel is not used / ゲームパッドを使用（ホイールは使わない）")
         else:
             # Find the G923 wheel by name / 名前で G923 ホイールを検出
             names = []
@@ -545,6 +552,28 @@ class DualControl(object):
                 self._joystick = pygame.joystick.Joystick(g923_index)
                 self._joystick.init()
                 print("[control] steering wheel: %s" % names[g923_index])
+
+        # No wheel: a gamepad (Steam Input = Xbox layout; read like the delivery
+        # window, play_delivery.Pad). RT throttle, LT brake (held at a stop =
+        # reverse, like S), left stick steer, B handbrake, Back next camera.
+        # The keyboard keeps working beside it.
+        # ハンドルがなければゲームパッド（Steam Input の Xbox 配列）。RT アクセル、
+        # LT ブレーキ（停止中に保持でリバース）、左スティック操舵、B サイドブレーキ、
+        # Back でカメラ切替。キーボードも併用できる。
+        self._pad = None
+        self._pad_retry = 0
+        self._pad_prev = {}
+        self._pad_active = False
+        if self._joystick is None and input_mode in ("auto", "gamepad"):
+            try:
+                from play_delivery import Pad
+                pad = Pad(pygame)
+                pad.open()
+                self._pad = pad
+                if pad.joy is not None:
+                    print("[control] gamepad: %s [%s] / ゲームパッドで運転" % (pad.name, pad.api))
+            except Exception as exc:
+                print("[control] gamepad support unavailable (%s) / ゲームパッド不可" % exc)
 
         self._keyboard = self._joystick is None
         # Keyboard pedal state: pressing W/S ramps the pedal instead of
@@ -1021,6 +1050,11 @@ class DualControl(object):
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 return True
+            elif (event.type in (pygame.JOYBUTTONDOWN, pygame.JOYHATMOTION)
+                  and self._joystick is None):
+                # a gamepad's buttons are not wheel buttons (read in _parse_vehicle_pad)
+                # パッドのボタンはハンドルの割り当てに使わない
+                continue
             elif event.type == pygame.JOYBUTTONDOWN:
                 # wheel buttons by keybinds.json; the press is also written
                 # to wheel_last.json for the dashboard's press-to-bind
@@ -1070,7 +1104,7 @@ class DualControl(object):
             if isinstance(self._control, carla.VehicleControl):
                 if self._joystick is not None:
                     self._parse_vehicle_wheel()
-                else:
+                elif not self._parse_vehicle_pad(world, clock.get_time()):
                     self._parse_vehicle_keys(keys, clock.get_time(), world)
                     self._wheel_deg = self._control.steer * self._wheel_half_deg
                 world.wheel_deg = self._wheel_deg
@@ -1155,6 +1189,73 @@ class DualControl(object):
             os.replace(tmp, self.AUTOPILOT_PATH)
         except OSError:
             pass
+
+    def _parse_vehicle_pad(self, world, milliseconds):
+        """Drive with the gamepad. Returns False when there is no pad or it is
+        idle, so the keyboard drives instead.
+        ゲームパッドで運転。パッドがない・触れていないときは False（キーボードへ）。"""
+        pad = self._pad
+        if pad is None:
+            return False
+        if pad.joy is None:
+            self._pad_retry += 1
+            if self._pad_retry % 60 == 0:      # plugged in later (~2 s) / 後から接続
+                try:
+                    pad.open()
+                except Exception:
+                    pass
+            return False
+        try:
+            ax, bt = pad.read()
+        except Exception:
+            pad.joy, pad.ctl = None, None       # unplugged / 抜かれた
+            return False
+        from play_delivery import dead
+        rt, lt = float(ax.get("rt", 0.0)), float(ax.get("lt", 0.0))
+        rt = 0.0 if rt < 0.03 else rt
+        lt = 0.0 if lt < 0.03 else lt
+        lx = dead(ax.get("lx", 0.0))
+        press = {k: bool(v) for k, v in bt.items()}
+        edge = {k: v and not self._pad_prev.get(k, False) for k, v in press.items()}
+        self._pad_prev = press
+        if edge.get("back"):
+            self._do_action('camera_next', world)
+        if not (rt or lt or lx or press.get("b")):
+            if self._pad_active:
+                # let go: release the pedals once, then the keyboard may drive
+                # 離した直後はペダルを戻してからキーボードに渡す
+                self._pad_active = False
+                self._control.throttle = self._control.brake = 0.0
+                self._control.hand_brake = False
+                self._steer_cache = 0.0
+                self._control.steer = 0.0
+                return True
+            return False
+        self._pad_active = True
+        v = world.player.get_velocity()
+        speed = math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+        # LT at a stop engages reverse, RT at a stop forward (as S / W)
+        # 停止中の LT でリバース、RT で前進（S / W と同じ）
+        reversing = self._control.gear < 0
+        if not self._control.manual_gear_shift:
+            if lt and not rt and speed < 0.5:
+                reversing = True
+            elif rt and speed < 0.5:
+                reversing = False
+            self._control.gear = -1 if reversing else 1
+        go, stop = (lt, rt) if reversing else (rt, lt)
+        t = self._tuning
+        self._control.throttle = t['throttle_max'] * (go ** t['throttle_curve']) if go else 0.0
+        self._control.brake = t['brake_max'] * (stop ** t['brake_curve']) if stop else 0.0
+        # steering: a gentle curve for small stick moves, rate-limited so the
+        # car does not twitch / 小さな操作は穏やかに、急な変化は抑える
+        limit = min(0.7, self._steer_clamp)
+        target = math.copysign(abs(lx) ** 1.6, lx) * limit
+        step = 3.0e-3 * max(1, milliseconds)
+        self._steer_cache += max(-step, min(step, target - self._steer_cache))
+        self._control.steer = round(self._steer_cache, 3)
+        self._control.hand_brake = press.get("b", False)
+        return True
 
     def _parse_vehicle_keys(self, keys, milliseconds, world=None):
         """Drive with the keyboard when no wheel is attached.
@@ -2715,7 +2816,7 @@ def game_loop(args):
         world = World(client, client.get_world(), hud, args.filter, args.fov,
                       start_vehicle=args.start_vehicle, map_request=args.map_request)
         controller = DualControl(world, args.autopilot, args.keyboard, args.tm_port,
-                                 tm_autopilot=args.tm_autopilot)
+                                 tm_autopilot=args.tm_autopilot, input_mode=args.input)
 
         clock = pygame.time.Clock()
         frames = 0
@@ -2799,7 +2900,13 @@ def main():
         '--keyboard',
         action='store_true',
         help='drive with W/A/S/D instead of the wheel (this is also the '
-             'automatic fallback when no G923/G29 is detected)')
+             'automatic fallback when no G923/G29 is detected; = --input keyboard)')
+    argparser.add_argument(
+        '--input',
+        choices=['auto', 'wheel', 'gamepad', 'keyboard'],
+        default='auto',
+        help='auto: wheel, else gamepad, else keyboard; wheel / gamepad: that device '
+             '(keyboard if missing); keyboard: W/A/S/D / 入力機器：auto はホイール→パッド→キーボード')
     argparser.add_argument(
         '--res',
         metavar='WIDTHxHEIGHT',

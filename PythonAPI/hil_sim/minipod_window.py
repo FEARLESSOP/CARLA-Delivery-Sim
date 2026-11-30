@@ -60,6 +60,7 @@ except IndexError:
 import carla  # noqa: E402
 import numpy as np  # noqa: E402
 import pygame  # noqa: E402
+import world_keys  # noqa: E402  (keys that act on the world / 世界のキー)
 
 from delivery import live as delivery_live  # noqa: E402
 
@@ -442,6 +443,7 @@ def main(argv=None):
                 if e.type == pygame.QUIT:
                     return 0
                 if e.type == pygame.KEYDOWN:
+                    world_keys.handle_viewer(pygame, e)   # O overlay, C weather, F5 map / 世界のキー
                     if e.key in (pygame.K_ESCAPE, pygame.K_q):
                         return 0
                     if e.key == pygame.K_F11:

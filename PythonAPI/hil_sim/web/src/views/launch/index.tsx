@@ -166,6 +166,9 @@ function LogPanel({ active }: { active: boolean }) {
   )
 }
 
+/** none / driving / delivery / drone in the UI language. / プレイモードの表示名 */
+const playModeText = (t: T, v: string) => { const k = `opt_play_mode_${v}`; const s = t(k); return s === k ? v : s }
+
 /** What will start, in one glance. / 起動内容の要約 */
 function Summary({ info, opts, placed }: { info: LauncherInfo; opts: LaunchOptions; placed: Placed }) {
   const t = useT()
@@ -178,9 +181,11 @@ function Summary({ info, opts, placed }: { info: LauncherInfo; opts: LaunchOptio
     [label(t, spec('cyclists')), opts.traffic ? String(opts.cyclists) : '0'],
     [label(t, spec('delivery')), String(opts.delivery)],
     [t('l_cs_title'), chargeSummary(t, opts, placed.n)],
-    [label(t, spec('manual_control')), opts.manual_control ? t('l_on') : t('l_off')],
-    ...(opts.manual_control ? [
+    [label(t, spec('play_mode')), playModeText(t, String(opts.play_mode ?? 'driving'))],
+    ...(opts.play_mode === 'driving' || opts.play_mode === undefined ? [
       [label(t, spec('start_vehicle')), car?.name ?? String(opts.start_vehicle)],
+    ] as [string, string][] : []),
+    ...(opts.play_mode !== 'none' ? [
       [label(t, spec('control_res')), String(opts.control_res)],
     ] as [string, string][] : []),
   ]

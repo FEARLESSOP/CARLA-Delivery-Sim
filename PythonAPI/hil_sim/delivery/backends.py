@@ -465,14 +465,19 @@ class DroneUnit(object):
         self.drift.reset()
         self._hang()
 
-    def start_mission(self, van, order, hover_point, cruise_z, meet, meet_z):
+    def start_mission(self, van, order, hover_point, cruise_z, meet, meet_z, flight=None):
         """Launch from ``van``'s raised pad: deliver ``order``, then fly to
         ``meet`` and wait for the pod (drone.Mission). The props go free in the
-        world: the pod may drive off while the drone is out.
-        ポッドから発進して配達し、合流地点へ。機体は独立（ポッドは移動できる）。"""
+        world: the pod may drive off while the drone is out. ``flight``: a
+        ready-made flight (the player's, delivery/player.py PlayerMission).
+        ポッドから発進して配達し、合流地点へ。機体は独立（ポッドは移動できる）。
+        ``flight`` はプレイヤーの飛行（PlayerMission）。"""
         start = van.unit_pos(self)
         self.order, self.parcel_lost = order, False
-        if self.nav_bridge is not None:
+        if flight is not None:
+            # the player flies it with the sticks / プレイヤーがスティックで操縦
+            self.flight = flight
+        elif self.nav_bridge is not None:
             # the nav brain flies out, drops and flies to the meeting point; holding and
             # the landing on the pod stay scripted (delivery/rl_bridge.py RLMission)
             # RL 脳が往路・投下・合流地点まで飛ぶ（待機と着陸はスクリプト）
@@ -530,7 +535,7 @@ class DroneUnit(object):
         t0 = time.perf_counter()
         evs = f.update(dt)
         LOOP_PROF.add(" (fly)", time.perf_counter() - t0)
-        for ev, _ in evs:
+        for ev, data in evs:   # data: e.g. the cause of an RL flight's "crashed" / 墜落の原因など
             if ev == "delivered":
                 if self.parcel_lost:
                     events.append(("parcel_lost", self.order))
@@ -541,7 +546,9 @@ class DroneUnit(object):
                     h, d = f.drops[0], self.order.drop
                     self._drop_parcel_at(h[0], h[1], d[2], t)
                     events.append(("delivered", self.order))
-                    if getattr(self.recovery_bridge, "paper1", False):
+                    if getattr(f, "is_player", False):
+                        pass        # the player flies back to the pod / プレイヤーがポッドへ戻る
+                    elif getattr(self.recovery_bridge, "paper1", False):
                         # Paper 1 method: decided in a worker, applied from a later tick
                         # (after the delivery is recorded) / 別プロセスで判断し、後の tick で反映
                         if self.van is not None:
@@ -592,6 +599,8 @@ class DroneUnit(object):
             assist = f.state == LAND or f.done or (f.state == TAKEOFF and
                                                    f.pos[2] - self._start_z < 2.5)
             d = self.drift.step(dt, wind, assist=assist)
+            if getattr(f, "is_player", False):
+                f.drift = d         # the player's checks use the drifted position / 流され込みで判定
             actual = (f.pos[0] + d[0], f.pos[1] + d[1], f.pos[2])
             self.battery.drain(dt, self.bm.rate(f.loaded, f.state in (TAKEOFF, ASCEND), wspeed))
         t0 = time.perf_counter()
@@ -725,6 +734,10 @@ class DroneUnit(object):
             # smooth position, limited yaw rate, tilt into the motion (delivery/drone_motion.py)
             # 滑らかな位置・旋回・進行方向への傾き
             pos, yaw, pitch, roll = self.motion.update(self._render_dt, self.pos, self.yaw)
+            if getattr(f, "is_player", False):
+                # the stick turns the body at once (the chase camera follows it)
+                # スティックで機体が即座に旋回（追従カメラも）
+                yaw = self.motion.yaw = float(self.yaw)
             tf = carla.Transform(carla.Location(*pos), carla.Rotation(pitch=pitch, yaw=yaw, roll=roll))
         cmds = [carla.command.ApplyTransform(self.body.id, tf)]
         if not f.done:      # rotors idle once landed / 着地後は停止

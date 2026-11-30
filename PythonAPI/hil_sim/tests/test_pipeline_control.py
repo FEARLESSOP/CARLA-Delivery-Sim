@@ -104,6 +104,9 @@ real_win = (wc.CONTROL_PATH, wc.STATUS_PATH)
 wc.CONTROL_PATH, wc.STATUS_PATH = os.path.join(TMP, "win_c.json"), os.path.join(TMP, "win_s.json")
 real_req = rp.map_switch.REQUEST_PATH
 rp.map_switch.REQUEST_PATH = os.path.join(TMP, "map_request.json")
+# never the live pipeline's heartbeat (deleting it restarts the tick master)
+# 動作中のパイプラインの死活ファイルに触れない（消すとティックマスタが再起動）
+rp.HEARTBEAT_PATH = rp.Path(TMP) / "traffic_heartbeat.json"
 try:
     sys.argv = ["run_pipeline.py", "--no-sim", "--map", "OitaKosen", "--vehicles", "10", "--walkers", "10",
                 "--delivery", "3", "--ffb", "--no-sensor-viewer", "--drone-cams",

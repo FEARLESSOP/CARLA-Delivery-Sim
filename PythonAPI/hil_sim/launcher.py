@@ -14,6 +14,7 @@ the last options are kept in launch_options.json.
 設定して起動・停止・再起動する。
 """
 
+import importlib
 import os
 import signal
 import subprocess
@@ -32,6 +33,21 @@ DASH_PORT = 5000
 
 def log(msg):
     print("[launcher] %s" % msg, flush=True)
+
+
+def fresh_options():
+    """Re-import launch_options.py so options added since the launcher started
+    (a new play mode...) work without restarting it; the saved-options path a
+    test set is kept. A broken edit keeps the loaded module.
+    起動ごとに launch_options.py を読み直す（ランチャー再起動なしで新しい設定が使える）。"""
+    global launch_options
+    saved = launch_options.SAVED_PATH
+    try:
+        launch_options = importlib.reload(launch_options)
+    except Exception as exc:        # a half-saved edit: keep the old module / 編集途中なら旧版のまま
+        log("launch_options.py could not be reloaded (%s): using the loaded one" % exc)
+    launch_options.SAVED_PATH = saved
+    return launch_options
 
 
 class Launcher(object):
@@ -57,6 +73,7 @@ class Launcher(object):
 
     # -- the pipeline / パイプライン
     def launch(self, opts):
+        fresh_options()             # launch and relaunch both come here / 起動・再起動の両方
         self.options = launch_options.clean(opts)
         launch_options.save(self.options)
         argv = launch_options.to_argv(self.options)

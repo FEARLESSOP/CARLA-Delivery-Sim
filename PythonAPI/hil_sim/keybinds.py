@@ -69,6 +69,8 @@ GROUPS = [
     ("sim", "Car, weather, map", "車両・天候・マップ"),
     ("tuning", "Pedal strength", "ペダル強度"),
     ("window", "Window", "ウインドウ"),
+    ("delivery", "Playable delivery (play_delivery.py)", "配送プレイ（play_delivery.py）"),
+    ("drone", "Free-roam drone (play_drone.py)", "ドローン自由飛行（play_drone.py）"),
 ]
 
 # id, group, kind ("hold" = polled while held, "press" = fires once),
@@ -78,10 +80,12 @@ GROUPS = [
 _A = []
 
 
-def _act(aid, group, kind, en, ja, keys=(), wheel=(), axis=False, window="driving"):
+def _act(aid, group, kind, en, ja, keys=(), wheel=(), axis=False, window="driving", mode=""):
+    # mode: "pod" / "drone" inside the delivery window (the same key may mean
+    # throttle for the pod and climb for the drone) / 配送ウィンドウ内のモード
     _A.append({"id": aid, "group": group, "kind": kind, "en": en, "ja": ja,
                "keys": list(keys), "wheel": list(wheel), "axis": axis,
-               "window": window})
+               "window": window, "mode": mode})
 
 
 _act("throttle", "drive", "hold", "Throttle", "アクセル", ["w", "up"], axis=True)
@@ -111,12 +115,13 @@ _act("recording", "camera", "press", "Camera recording", "カメラ録画切替"
 # 道路ロジック表示（road_overlay.py）。ホイールの既定は無し
 _act("road_overlay", "camera", "press", "Road logic overlay (what the AI drives on)",
      "道路ロジック表示（AI が使う道路情報）", ["o"])
-# CARLA spectator window pod / drone tracking camera (cycled with Q / E, delivery_sim.py)
-# CARLA 観戦ウィンドウのポッド・ドローン追従カメラ（Q / E で巡回、delivery_sim.py）
+# CARLA spectator window pod / drone tracking camera (Q / E in the driving window,
+# PgUp / PgDn in the CarlaUE4 window where Q / E fly the free camera; delivery_sim.py)
+# CARLA 観戦ウィンドウのポッド・ドローン追従カメラ（運転ウインドウは Q / E、CarlaUE4 ウインドウは PgUp / PgDn）
 _act("pod_cam_prev", "camera", "press", "Previous pod / drone camera (CARLA window)",
-     "前のポッド・ドローンカメラ（CARLA 観戦）", ["q"], window="carla")
+     "前のポッド・ドローンカメラ（CARLA 観戦）", ["q", "page up"], window="carla")
 _act("pod_cam_next", "camera", "press", "Next pod / drone camera (CARLA window)",
-     "次のポッド・ドローンカメラ（CARLA 観戦）", ["e"], window="carla")
+     "次のポッド・ドローンカメラ（CARLA 観戦）", ["e", "page down"], window="carla")
 
 _act("eye_fwd", "eye", "press", "Eye forward", "視点を前へ", ["ctrl+i"])
 _act("eye_back", "eye", "press", "Eye back", "視点を後ろへ", ["ctrl+k"])
@@ -150,6 +155,71 @@ _act("hud", "window", "press", "HUD info", "HUD 情報表示切替", ["f1"], ["b
 _act("help", "window", "press", "Help (key list)", "ヘルプ（キー一覧）", ["h", "shift+/"])
 _act("fullscreen", "window", "press", "Fullscreen", "フルスクリーン", ["f11"])
 _act("quit", "window", "press", "Quit", "終了", ["escape", "ctrl+q"])
+
+# Playable delivery window (play_delivery.py): keyboard fallback of the gamepad.
+# The gamepad input is named in the text (Steam Input = Xbox layout, fixed).
+# 配送プレイ窓のキーボード操作（ゲームパッドの割り当ては固定で、文中に記載）
+_D = dict(window="delivery")
+_act("dl_throttle", "delivery", "hold", "Pod: accelerate (gamepad RT)", "ポッド：アクセル（RT）",
+     ["w"], mode="pod", **_D)
+_act("dl_brake", "delivery", "hold", "Pod: brake, hold to park (gamepad LT)",
+     "ポッド：ブレーキ・長押しで駐車（LT）", ["s"], mode="pod", **_D)
+_act("dl_steer_left", "delivery", "hold", "Pod: steer left (left stick)", "ポッド：左へ操舵（左スティック）",
+     ["a"], mode="pod", **_D)
+_act("dl_steer_right", "delivery", "hold", "Pod: steer right (left stick)", "ポッド：右へ操舵（左スティック）",
+     ["d"], mode="pod", **_D)
+_act("dl_reverse", "delivery", "press", "Pod: toggle reverse (gamepad Y)", "ポッド：リバース切替（Y）",
+     ["r"], mode="pod", **_D)
+_act("dl_climb", "delivery", "hold", "Drone: climb (left stick up)", "ドローン：上昇（左スティック上）",
+     ["w"], mode="drone", **_D)
+_act("dl_descend", "delivery", "hold", "Drone: descend (left stick down)", "ドローン：下降（左スティック下）",
+     ["s"], mode="drone", **_D)
+_act("dl_yaw_left", "delivery", "hold", "Drone: turn left (left stick left)", "ドローン：左旋回（左スティック左）",
+     ["a"], mode="drone", **_D)
+_act("dl_yaw_right", "delivery", "hold", "Drone: turn right (left stick right)",
+     "ドローン：右旋回（左スティック右）", ["d"], mode="drone", **_D)
+_act("dl_fwd", "delivery", "hold", "Drone: forward (right stick up)", "ドローン：前進（右スティック上）",
+     ["up"], mode="drone", **_D)
+_act("dl_back", "delivery", "hold", "Drone: back (right stick down)", "ドローン：後退（右スティック下）",
+     ["down"], mode="drone", **_D)
+_act("dl_left", "delivery", "hold", "Drone: left (right stick left)", "ドローン：左へ（右スティック左）",
+     ["left"], mode="drone", **_D)
+_act("dl_right", "delivery", "hold", "Drone: right (right stick right)", "ドローン：右へ（右スティック右）",
+     ["right"], mode="drone", **_D)
+_act("dl_launch", "delivery", "press", "Launch drone / parcel into locker (gamepad A)",
+     "ドローン発進・荷物をロッカーへ（A）", ["space"], **_D)
+_act("dl_drop", "delivery", "press", "Drop the parcel (gamepad B)", "荷物を投下（B）", ["return"], **_D)
+_act("dl_leave", "delivery", "press", "Leave the stop (gamepad X)", "停車地を出発（X）", ["l"], **_D)
+_act("dl_camera", "delivery", "press", "Camera: chase / FPV / down (gamepad Back/View)",
+     "カメラ：追跡・FPV・真下（Back/View）", ["c"], **_D)
+_act("dl_help", "delivery", "press", "Help + live controller readout (gamepad Start)",
+     "ヘルプ・コントローラ入力表示（Start）", ["h"], **_D)
+_act("dl_fullscreen", "delivery", "press", "Fullscreen", "フルスクリーン", ["f11"], **_D)
+_act("dl_quit", "delivery", "press", "Quit (ends the session)", "終了（セッション終了）", ["escape"], **_D)
+
+# Free-roam drone window (play_drone.py, 2026-11-24): keyboard fallback of the
+# gamepad (Mode 2; the gamepad input is named in the text, fixed).
+# ドローン自由飛行窓のキーボード操作（ゲームパッドは固定で、文中に記載）
+_R = dict(window="drone")
+_act("dr_up", "drone", "hold", "Throttle up / climb (left stick up)", "スロットル上げ・上昇（左スティック上）",
+     ["w"], **_R)
+_act("dr_down", "drone", "hold", "Throttle down / descend (left stick down)",
+     "スロットル下げ・下降（左スティック下）", ["s"], **_R)
+_act("dr_yaw_left", "drone", "hold", "Yaw left (left stick left)", "左旋回（左スティック左）", ["a"], **_R)
+_act("dr_yaw_right", "drone", "hold", "Yaw right (left stick right)", "右旋回（左スティック右）", ["d"], **_R)
+_act("dr_pitch_fwd", "drone", "hold", "Pitch forward (right stick up)", "前傾・前進（右スティック上）", ["up"], **_R)
+_act("dr_pitch_back", "drone", "hold", "Pitch back (right stick down)", "後傾・後退（右スティック下）", ["down"], **_R)
+_act("dr_roll_left", "drone", "hold", "Roll left (right stick left)", "左ロール（右スティック左）", ["left"], **_R)
+_act("dr_roll_right", "drone", "hold", "Roll right (right stick right)", "右ロール（右スティック右）", ["right"], **_R)
+_act("dr_mode", "drone", "press", "Flight mode ANGLE / ACRO 3D (gamepad LB)",
+     "フライトモード ANGLE・ACRO 3D（LB）", ["q"], **_R)
+_act("dr_camera", "drone", "press", "First / third person (gamepad RB)", "一人称・三人称（RB）", ["e"], **_R)
+_act("dr_respawn", "drone", "press", "Respawn in the air (gamepad A after a crash, Back any time)",
+     "空中で再スタート（墜落後 A、いつでも Back）", ["space"], **_R)
+_act("dr_help", "drone", "press", "Help + live controller readout (gamepad Start)",
+     "ヘルプ・コントローラ入力表示（Start）", ["h"], **_R)
+_act("dr_fullscreen", "drone", "press", "Fullscreen", "フルスクリーン", ["f11"], **_R)
+_act("dr_quit", "drone", "press", "Quit (ends the session)", "終了（セッション終了）", ["escape"], **_R)
 
 ACTIONS = _A
 ACTION_IDS = [a["id"] for a in ACTIONS]
@@ -407,11 +477,13 @@ def conflicts(bindings):
     """{"keys": {spec: [action, ...]}, "wheel": {spec: [action, ...]}} for every
     input used by more than one action. A hold action reacts to its key with
     any modifier, so it clashes with every binding on the same base key.
-    Actions targeting different windows (driving vs carla) do not clash for keys.
-    / 複数の操作に割り当てられた入力。別ウィンドウのキー割り当ては衝突しない。"""
+    Actions targeting different windows (driving vs carla vs delivery vs drone) do
+    not clash for keys, nor do the pod and drone actions of the delivery window
+    (different modes).
+    / 複数の操作に割り当てられた入力。別ウィンドウ・別モードのキー割り当ては衝突しない。"""
     key_users, wheel_users = {}, {}
     for a in ACTIONS:
-        win = a.get("window", "driving")
+        win = (a.get("window", "driving"), a.get("mode", ""))
         cell = bindings.get(a["id"], {})
         for k in cell.get("keys", []):
             p = parse_key(k)
@@ -426,7 +498,9 @@ def conflicts(bindings):
     for base_key, users in key_users.items():
         for i, (aid, mods, hold, spec, win) in enumerate(users):
             for aid2, mods2, hold2, spec2, win2 in users[i + 1:]:
-                if aid2 == aid or win != win2:
+                # same window; modes clash unless both set and different
+                # 同じウィンドウ・モードが両方指定で異なれば衝突しない
+                if aid2 == aid or win[0] != win2[0] or (win[1] and win2[1] and win[1] != win2[1]):
                     continue
                 if hold or hold2 or mods == mods2:
                     for s in (spec, spec2):
@@ -584,13 +658,16 @@ def learning_until(path=None):
 # --------------------------------------------------------------------------
 # help text / ヘルプ表示
 # --------------------------------------------------------------------------
-def help_rows(bindings, labels=None, lang="en"):
+def help_rows(bindings, labels=None, lang="en", windows=("driving", "carla")):
     """Rows for the in-game help: ("group", title) and
-    ("row", action, keys, wheel). / ゲーム内ヘルプの行。"""
+    ("row", action, keys, wheel). Only actions of ``windows`` (the driving
+    window's help leaves out the delivery window). / ゲーム内ヘルプの行。"""
     labels = labels if labels is not None else load_labels(create=False)["labels"]
     rows = []
     for gkey, gen, gja in GROUPS:
-        acts = [a for a in ACTIONS if a["group"] == gkey]
+        acts = [a for a in ACTIONS if a["group"] == gkey and a.get("window", "driving") in windows]
+        if not acts:
+            continue
         if gkey == "sensors":                        # 1..9 on one line
             first = [a for a in acts if not a["id"].startswith("sensor_")
                      or a["id"] == "sensor_next"]

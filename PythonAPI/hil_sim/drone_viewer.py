@@ -59,12 +59,21 @@ def grid_for(n):
     return cols, rows
 
 
+STALE_S = 5.0     # state older than this: the sim is gone / これより古い状態はシミュ停止とみなす
+
+
 def read_state():
     try:
         with open(STATE) as f:
-            return json.load(f)
+            st = json.load(f)
     except (OSError, ValueError):
         return None
+    # a stopped or killed sim leaves its last state behind: never keep cameras
+    # rendering on drones that no longer move / 停止したシミュの古い状態でカメラを残さない
+    if not isinstance(st, dict) or st.get("running") is False \
+            or time.time() - float(st.get("wall_time") or 0.0) > STALE_S:
+        return None
+    return st
 
 
 class DroneCam(object):
@@ -153,7 +162,10 @@ class Wall(object):
         r = self.tile_rect(i, cols, rows)
         live = cam is not None and cam.surface is not None
         if live:
-            self.display.blit(pygame.transform.smoothscale(cam.surface, r.size), r.topleft)
+            img = cam.surface
+            if img.get_size() != r.size:     # the camera renders at the tile size: no rescale needed / 同じ大きさなら拡縮しない
+                img = pygame.transform.smoothscale(img, r.size)
+            self.display.blit(img, r.topleft)
         else:
             self.display.blit(pygame.transform.scale(self.noise[(i + int(time.time() * 6)) % 4],
                                                      r.size), r.topleft)
@@ -252,6 +264,9 @@ def main():
                 except RuntimeError:
                     world = None
             if state is None or not state.get("drones"):
+                for c in cams.values():          # no sim: no camera renders on the server / シミュ無しでカメラを残さない
+                    c.destroy()
+                cams.clear()
                 wall.message("Waiting for the delivery sim (no drones yet)...")
                 clock.tick(5)
                 continue

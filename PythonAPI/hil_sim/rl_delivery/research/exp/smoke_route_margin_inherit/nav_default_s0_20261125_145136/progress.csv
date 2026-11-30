@@ -1,0 +1,1 @@
+steps,wall_s,wind_level,dist,reached,delivered,crash_pod,crash,crash_obstacle,crash_nofly,crash_ceiling,crash_battery,timeout,min_clear,battery_used,time_s,ret_mean,zero_gap,progress_drop,progress_pod,speed_useful,landing_batt,min_clear_p10,dact_mean,lstm_std,probe_std_min,probe_abs_mean,log_std_min,log_std_max,ent_coef,explained_var,approx_kl,alarm,ep_reward

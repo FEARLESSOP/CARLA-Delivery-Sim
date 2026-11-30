@@ -39,6 +39,7 @@ import random
 import signal
 import collections
 import time
+import traceback
 import types
 import copy
 import sys
@@ -651,6 +652,15 @@ def export_map(world, wmap, station, chargers=None, boxmgr=None, hubs=None):
             "stops": [[round(h[0], 1), round(h[1], 1)] for h in (hubs or [])]}
 
 
+def _json_plain(o):
+    """numpy values -> plain Python, anything else -> str (summaries never fail on a type).
+    numpy の値は Python 値に、その他は文字列に（集計が型で落ちないように）。"""
+    try:
+        return live._plain(o)
+    except TypeError:
+        return str(o)
+
+
 class EventLog(object):
     FIELDS = ("sim_t", "van", "event", "batch", "order", "kind", "x", "y", "z", "detail")
 
@@ -674,6 +684,8 @@ class EventLog(object):
         if pos is not None:
             row.update(x=round(pos[0], 2), y=round(pos[1], 2), z=round(pos[2], 2))
         self.rows.append(row)
+        if len(self.rows) > 4000:           # only the last 300 are read (publish): bound the memory
+            del self.rows[:2000]            # 読むのは最後の 300 件だけ：メモリを抑える
         if self.w:
             self.w.writerow(row)
             self.f.flush()
@@ -684,7 +696,7 @@ class EventLog(object):
     def close(self, summary):
         if self.dir:
             with open(os.path.join(self.dir, "summary.json"), "w") as f:
-                json.dump(summary, f, indent=2, ensure_ascii=False)
+                json.dump(summary, f, indent=2, ensure_ascii=False, default=_json_plain)
         if self.f:
             self.f.close()
 
@@ -793,6 +805,9 @@ class Van(LmpVanMixin):
         # Japan profile maps: delivery/rules.VanRules (set by Fleet), else None
         # 日本のマップでは交通ルール（Fleet が設定）。他は None
         self.rules = None
+        # --player-pod: delivery/player.PlayerPod (the player drives and flies), else None
+        # --player-pod：プレイヤーが運転・操縦するポッド（それ以外は None）
+        self.player = None
 
     def log(self, *a, **k):
         self._log(*a, van=self.vid, **k)
@@ -1234,7 +1249,15 @@ class Van(LmpVanMixin):
         self._said.discard("hold")
         if u.battery.level >= need:
             hover, z, moved = self.trip_plan(order)
-            u.start_trip(self, order, hover, z)
+            pl = getattr(self, "player", None)
+            if pl is not None:
+                # the player launches with the button and flies it / ボタンで発進し操縦
+                if not pl.want_launch(self):
+                    return
+                u.start_mission(self, order, hover, z, self.roof(), z,
+                                flight=pl.mission(self, u, order, hover))
+            else:
+                u.start_trip(self, order, hover, z)
             self.current = order
             self.drone_queue.pop(0)
             self.drone_wait = 0.0
@@ -1269,6 +1292,9 @@ class Van(LmpVanMixin):
     def on_drone_event(self, t, unit, was, ev):
         """Something happened to a drone working for this van. / 機体のイベント。"""
         kind, data = ev
+        pl = getattr(self, "player", None)
+        if pl is not None:
+            pl.on_drone_event(self, t, unit, kind, data)     # control back to the pod / 操作をポッドへ
         if self.lmp:
             # several drones out at once: each order travels with its drone
             # 複数機が同時に飛ぶため、注文は機体ごとに追う
@@ -1549,8 +1575,14 @@ class Van(LmpVanMixin):
         # 飛行中のドローンが運んでいる荷物はまだ配達できる
         flying = self.current if (self.drone is not None and
                                   self.drone.status == DELIVERING) else None
+        # a hub's mini pods out on a trip still deliver theirs and come back to it
+        # (the hub waits for them before the tow) / 出動中のミニポッドの荷物は配達を続ける
+        crew = getattr(self, "crew", None) if getattr(self, "lmh", False) else None
+        on_pods = {id(q.order) for q in crew.pods_out() if q.order is not None} if crew is not None else set()
+        if crew is not None:
+            crew.queue = [o for o in crew.queue if id(o) in on_pods]
         for o in list(self.pending):
-            if o is not flying:
+            if o is not flying and id(o) not in on_pods:
                 self.fail_order(t, o, "pod_battery_dead")
         self._end_drone_work(t)
         self.drone_queue, self.stops, self.stages = [], [], []
@@ -1558,11 +1590,17 @@ class Van(LmpVanMixin):
         self.state, self._strand_t = STRANDED, 0.0
 
     def step(self, t, dt):
+        pl = getattr(self, "player", None)
+        if pl is not None:
+            pl.tick(self, t, dt)            # the player's input and guide / 入力と案内
         self.energy_step(t, dt)
         if self.lmp:
             self.lmp_tick(t, dt)            # tracks, drone prep, pose / 機構・準備・姿勢
         if self.dropped:
             self.collect_parcels(t)
+        if pl is not None and self.state == JACKS_UP and not pl.leave_ok and not pl.leave(self, t):
+            self.hold()                     # the stop's work is done: waits for "leave" / 出発の合図待ち
+            return
         if self.state == IDLE:
             self.hold()
             if self.energy.level < self.pem.low or self.charge_asap:
@@ -1588,8 +1626,9 @@ class Van(LmpVanMixin):
         elif self.state == STRANDED:
             self.hold()
             self._strand_t += dt
-            if self._strand_t > self.args.pod_recover_s:
-                self.tow(t)
+            crew = getattr(self, "crew", None) if getattr(self, "lmh", False) else None
+            if self._strand_t > self.args.pod_recover_s and not (crew is not None and crew.pods_out()):
+                self.tow(t)                 # a hub waits for its pods first / ハブはポッドの帰着を待つ
         elif self.state == EV_CHARGING:
             self.hold()
             bay = self._yard_of(self.yard_bay)
@@ -1644,7 +1683,15 @@ class Van(LmpVanMixin):
             near = planning.dist2d(self.car_pos(), s.location) < self.args.arrive_radius
             box_stop = (self.lmp and s.kind == FACE_TO_FACE and s.orders
                         and getattr(getattr(s.orders[0], "building", None), "box", None) is not None)
-            if box_stop and planning.dist2d(self.car_pos(), s.location) < 12.0:
+            if pl is not None:
+                # the player drives: no agent, no rules, no guard (never moved or reversed)
+                # プレイヤーが運転：エージェント・ルール・ガード無し（移動・後退回復もしない）
+                if pl.drive(self, t, dt):
+                    if box_stop:
+                        self.state, self.timer = DOCKING, 0.0      # creep level with the box / 箱へ横付け
+                    else:
+                        self.arrive(t)
+            elif box_stop and planning.dist2d(self.car_pos(), s.location) < 12.0:
                 self.state, self.timer = DOCKING, 0.0
             elif box_stop and self.agent.done():
                 # the route ran out short of the box: docking from here would
@@ -1962,6 +2009,10 @@ class Fleet(object):
                 v.pod.set_shell(self.shell_mode)
         self._draw_t = self._pub_t = self._weather_t = -1e9
         self._weather_wind = None
+        # --player-pod: the player's van; its state.json block is refreshed ~10 Hz
+        # プレイヤーの車両（state.json の player は約 10 Hz で更新）
+        self.player_van = next((v for v in vans if getattr(v, "player", None) is not None), None)
+        self._last_state, self._pl_pub_t = None, -1e9
         self.rules = None        # delivery/rules.VanRules on Japan profile maps
         # pod delivery zones and no-fly zones (the dashboard's City Map)
         # ポッドの配送ゾーンと飛行禁止区域（ダッシュボードの地図で設定）
@@ -2028,7 +2079,8 @@ class Fleet(object):
             return
         sc = self.showcase
         ids = [v.car.id for v in self.vans
-               if v.state == DRIVING and not (sc is not None and v is sc["van"])]
+               if v.state == DRIVING and not (sc is not None and v is sc["van"])
+               and getattr(v, "player", None) is None]
         try:
             self.rules.update(self.world.get_snapshot(), ids)
         except Exception as exc:     # never stop the deliveries / 配送は止めない
@@ -2266,40 +2318,49 @@ class Fleet(object):
         """Wind commands from the dashboard. / ダッシュボードからの風コマンド。"""
         if self.live is None:
             return
-        w = self.sky.wind
         for c in self.live.commands():
-            cmd = c.get("cmd")
-            if cmd == "gust":
-                g = w.gust(t, float(c.get("speed", 10.0)), c.get("dir"),
-                           float(c.get("duration", 6.0)))
-                self.log(t, "wind", detail="gust from the dashboard: %.0f m/s towards "
-                         "%.0f deg for %.0f s" % (g["peak"], g["dir"], g["dur"]))
-            elif cmd == "wind":
-                w.set_base(c.get("speed"), c.get("dir"))
-                self.log(t, "wind", detail="base wind set to %.1f m/s towards %.0f deg"
-                         % (w.base_speed, w.base_dir))
-            elif cmd == "calm":
-                w.calm()
-                self.log(t, "wind", detail="calm")
-            elif cmd == "gust_rate":
-                w.gust_rate = max(float(c.get("value", 0.0)), 0.0)
-                self.log(t, "wind", detail="random gusts: %.1f per minute" % w.gust_rate)
-            elif cmd in ("shell", "pod_takeover", "pod_release", "pod_time", "pod_play"):
-                self.pod_command(t, c)
-            elif cmd == "charge":
-                # send a vehicle to charge (when it is free) / 充電へ向かわせる
-                v = next((v for v in self.vans if v.vid == int(c.get("van", -1))), None)
-                if v is not None:
-                    v.charge_asap = True
-                    self.log(t, "charge_request", pos=v.car_pos(),
-                             detail="van %d sent to charge from the dashboard (at %.0f%%)" % (v.vid, v.energy.level))
-            elif cmd == "tooltips":
-                backends.OVERLAYS["on"] = bool(c.get("on"))
-                self.log(t, "view", detail="tooltips %s" % ("on" if backends.OVERLAYS["on"] else "off"))
-            elif cmd == "cam_cycle":
-                step = int(c.get("step", 1))
-                if getattr(self, "camera", None) is not None:
-                    self.camera._cycle(step, time.monotonic())
+            try:
+                self._command(t, c)
+            except (ValueError, TypeError, AttributeError) as exc:
+                # a malformed dashboard command must not stop the sim
+                # 不正なダッシュボードコマンドでシミュレーションを止めない
+                print("  dashboard command ignored: %r (%s) / コマンドを無視" % (c, exc), flush=True)
+
+    def _command(self, t, c):
+        """One dashboard command. / ダッシュボードのコマンド 1 件。"""
+        w = self.sky.wind
+        cmd = c.get("cmd")
+        if cmd == "gust":
+            g = w.gust(t, float(c.get("speed", 10.0)), c.get("dir"),
+                       float(c.get("duration", 6.0)))
+            self.log(t, "wind", detail="gust from the dashboard: %.0f m/s towards "
+                     "%.0f deg for %.0f s" % (g["peak"], g["dir"], g["dur"]))
+        elif cmd == "wind":
+            w.set_base(c.get("speed"), c.get("dir"))
+            self.log(t, "wind", detail="base wind set to %.1f m/s towards %.0f deg"
+                     % (w.base_speed, w.base_dir))
+        elif cmd == "calm":
+            w.calm()
+            self.log(t, "wind", detail="calm")
+        elif cmd == "gust_rate":
+            w.gust_rate = max(float(c.get("value", 0.0)), 0.0)
+            self.log(t, "wind", detail="random gusts: %.1f per minute" % w.gust_rate)
+        elif cmd in ("shell", "pod_takeover", "pod_release", "pod_time", "pod_play"):
+            self.pod_command(t, c)
+        elif cmd == "charge":
+            # send a vehicle to charge (when it is free) / 充電へ向かわせる
+            v = next((v for v in self.vans if v.vid == int(c.get("van", -1))), None)
+            if v is not None:
+                v.charge_asap = True
+                self.log(t, "charge_request", pos=v.car_pos(),
+                         detail="van %d sent to charge from the dashboard (at %.0f%%)" % (v.vid, v.energy.level))
+        elif cmd == "tooltips":
+            backends.OVERLAYS["on"] = bool(c.get("on"))
+            self.log(t, "view", detail="tooltips %s" % ("on" if backends.OVERLAYS["on"] else "off"))
+        elif cmd == "cam_cycle":
+            step = int(c.get("step", 1))
+            if getattr(self, "camera", None) is not None:
+                self.camera._cycle(step, time.monotonic())
 
     def set_shell(self, mode):
         if mode in lmp_pod.SHELL_MODES:
@@ -2417,8 +2478,27 @@ class Fleet(object):
                                 color=col, life_time=life)
 
     # -- live state for the dashboard / ダッシュボード用の状態
+    PLAYER_PUB_S = 0.1      # the player's HUD block between full publishes / プレイヤー用の更新間隔
+
+    def _player_state(self, pv, t):
+        try:
+            return pv.player.state(pv, t)
+        except Exception as e:      # never stop the sim for the HUD / 表示用で止めない
+            print("[delivery] player state: %s" % e, file=sys.stderr)
+            return None
+
     def publish(self, t):
-        if self.live is None or t - self._pub_t < 0.5:
+        if self.live is None:
+            return
+        pv = getattr(self, "player_van", None)
+        if t - self._pub_t < 0.5:
+            if (pv is not None and self._last_state is not None
+                    and t - self._pl_pub_t >= self.PLAYER_PUB_S):
+                # only the player block is new / player だけ更新
+                self._pl_pub_t = t
+                self._last_state["t"] = round(t, 1)
+                self._last_state["player"] = self._player_state(pv, t)
+                self.live.write_state(self._last_state)
             return
         self._pub_t = t
         r1 = lambda v: round(v, 1)
@@ -2485,14 +2565,14 @@ class Fleet(object):
                     print("[delivery] minipod state: %s" % e, file=sys.stderr)
         self.minipod_ms = (time.perf_counter() - t1) * 1000.0
         mine = {v.car.id for v in self.vans}
-        cars = [[r1(a.get_transform().location.x), r1(a.get_transform().location.y),
-                 r1(a.get_transform().rotation.yaw)]
-                for a in VEHICLES.get(self.world) if a.id not in mine]   # shared list: no server wait / 共有リスト
+        # one transform read per car (was three) / 車ごとに姿勢を 1 回だけ読む（以前は 3 回）
+        cars = [[r1(tf.location.x), r1(tf.location.y), r1(tf.rotation.yaw)]
+                for tf in (a.get_transform() for a in VEHICLES.get(self.world) if a.id not in mine)]
         events = [{"t": e["sim_t"], "van": e["van"], "event": e["event"],
                    "order": e["order"], "detail": e["detail"]}
                   for e in self.log.rows[-300:] if e["event"] in self.EVENTS_SHOWN][-30:]
         st = self.sky.drones.station
-        self.live.write_state({
+        state = {
             "running": True, "t": r1(t), "map": self._map_name(),
             "wind": dict(self.sky.wind.state(t), grounded=self.sky.drones.grounded,
                          hold=self.sky.drones.wind_hold, drone_max=self.args.drone_max_wind,
@@ -2508,7 +2588,11 @@ class Fleet(object):
             "stations": self.station_state(t), "station_errors": list(getattr(self.sky, "station_errors", [])),
             "stats": self.stats(t), "pod": self.pod_state(), "zones": self.zones.summary(),
             "tooltips": backends.OVERLAYS["on"],
-            "geo": self.geo.to_dict(), "sensor_ms": round(self.sensor_ms, 2)})
+            "geo": self.geo.to_dict(), "sensor_ms": round(self.sensor_ms, 2)}
+        if pv is not None:
+            state["player"] = self._player_state(pv, t)
+            self._last_state, self._pl_pub_t = state, t
+        self.live.write_state(state)
 
     def pod_state(self):
         """The dashboard's pod panels: shell mode, LastMile pods, the showcase and its steps."""
@@ -2627,7 +2711,7 @@ class Fleet(object):
         delivered = [o for v in self.vans for o in v.delivered]
         waits = [o.delivered_t - o.created_t for o in delivered]
         per = [v.summary() for v in self.vans]
-        out = {"map": self.world.get_map().name, "drone_backend": self.args.drone,
+        out = {"map": self._map_name(), "drone_backend": self.args.drone,
                "seed": self.args.seed, "vans": len(self.vans),
                "sim_seconds": round(t, 1),
                "batches_completed": self.batches}
@@ -2722,14 +2806,18 @@ class CameraControl(object):
             pass
 
     def targets(self):
-        """Pods, then drones in the air, then crashed drones. / 追従対象の順番。"""
+        """Pods, then drones in the air, then crashed drones, then the porter bots
+        (the LMH-3 hubs' Mini Pods) out of their hub. / 追従対象の順番（最後にポーター）。"""
         return ([("van", v) for v in self.vans] +
                 [("drone", u) for u in self.drones if u.status in FLYING + (FALLING,)] +
-                [("drone", u) for u in self.drones if u.status == CRASHED])
+                [("drone", u) for u in self.drones if u.status == CRASHED] +
+                [("porter", p) for v in self.vans if getattr(v, "lmh", False) for p in v.crew.pods if p.out()])
 
     @staticmethod
     def label(tg):
         kind, o = tg
+        if kind == "porter":
+            return "porter P%d (%s)" % (o.id, o.status)
         return "pod V%d" % o.vid if kind == "van" else "D%d (%s)" % (o.id, o.status)
 
     def step(self, dt=0.05):
@@ -2847,6 +2935,12 @@ class CameraControl(object):
         kind, o = self.target
         if kind == "van":
             return self._van_view(o)
+        if kind == "porter":
+            if not o.out():                  # back in its bay: watch its hub / ベイに戻ればハブを追従
+                hub = next((v for v in self.vans if getattr(v, "lmh", False) and o in v.crew.pods), None)
+                self.target = ("van", hub) if hub is not None else None
+                return self._van_view(hub) if hub is not None else None
+            return self._porter_view(o)
         return self._wreck_view(o) if o.status == CRASHED else self._drone_view(o)
 
     @staticmethod
@@ -2855,6 +2949,13 @@ class CameraControl(object):
         back = tf.get_forward_vector() * -14.0
         return carla.Transform(tf.location + back + carla.Location(z=9.0),
                                carla.Rotation(pitch=-25.0, yaw=tf.rotation.yaw))
+
+    @staticmethod
+    def _porter_view(p):
+        """Low chase view behind a porter bot (0.7 m long, walking pace). / ポーターの後方視点"""
+        r = math.radians(p.yaw)
+        return carla.Transform(carla.Location(p.x - 3.2 * math.cos(r), p.y - 3.2 * math.sin(r), p.z + 1.9),
+                               carla.Rotation(pitch=-22.0, yaw=p.yaw))
 
     @staticmethod
     def _drone_view(u):
@@ -3260,6 +3361,16 @@ def parse_args(argv=None):
     # reinforcement learning policies / 強化学習ポリシー
     p.add_argument("--policy-nav", default="",
                    help="drone navigation policy (.zip checkpoint or 'latest') / 航法ブレイン")
+    p.add_argument("--policy-nav-route", action="store_true",
+                   help="nav brain trained with --goal-route: its goal input points at the next corner of "
+                        "the shortest legal path round the no-fly zones (also HIL_NAV_ROUTE=1) / "
+                        "迂回経路の次の角を目標として見せる（--goal-route で学習した脳用）")
+    p.add_argument("--policy-nav-route-margin", type=float, default=None,
+                   help="route corner margin in m (default: the one stored in the checkpoint JSON, "
+                        "i.e. the training's; also HIL_NAV_ROUTE_MARGIN) / 経路の角の余白 [m]（既定は学習時の値）")
+    p.add_argument("--policy-porter", default="",
+                   help="porter brain for the LMH-3 hub's Mini Pods (.zip in rl_delivery/checkpoints/porter or "
+                        "'latest'; needs rl_delivery/maps/<Map>_porter.npz) / ミニポッドを RL で走らせる")
     p.add_argument("--policy-drive", default="",
                    help="pod driving policy (.zip checkpoint or 'latest') / 運転ブレイン")
     p.add_argument("--policy-fleet-pod", default="",
@@ -3274,6 +3385,10 @@ def parse_args(argv=None):
     p.add_argument("--policy-recovery", default="",
                    choices=("", "auto", "b0", "b1", "b2", "b3", "b4", "b5", "ramppo", "heuristic", "maskable", "standard", "forecast", "rollout"),
                    help="recovery reservation baseline (e.g. 'ramppo' / 'b4', 'heuristic' / 'b0') / 回収予約ブレイン")
+    p.add_argument("--player-pod", type=int, default=0,
+                   help="playable delivery: the player drives this van (1-based) and flies its "
+                        "drones, input over UDP 127.0.0.1:47800 (docs/PLAYER_PROTOCOL.md); 0 = off "
+                        "/ プレイヤーが運転・操縦する車両番号（1 から、0 で無効）")
     a = p.parse_args(argv)
     if not 1 <= a.min_orders <= a.max_orders:
         p.error("need 1 <= --min-orders <= --max-orders")
@@ -3292,6 +3407,8 @@ def parse_args(argv=None):
     # BasicAgent の PID は 20 Hz 前提。非同期ではフレーム落ちで操舵が過大になり
     # 道路を外れるため同期を既定とする。passive では他者が 20 Hz で進める。
     a.sync = a.drone == "kinematic" and not a.async_ and not a.passive
+    if a.player_pod < 0 or a.player_pod > a.vans:
+        p.error("--player-pod must be 0 (off) or 1..--vans / --player-pod は 0 か 1..--vans")
     a.follow_van = min(max(a.follow_van, 0), a.vans + a.lmh)
     return a
 
@@ -3435,10 +3552,14 @@ def main(argv=None):
         # 以前の異常終了で残った配送車を片付ける
         stale = [a for a in world.get_actors().filter("vehicle.*")
                  if a.attributes.get("role_name") == "delivery"]
+        # ...but never another rig client's props: the free-roam FPV drone
+        # (play_drone.py, role "hil_fpvdrone") flies the same lmpdrone model, and
+        # removing it froze that window's view (2026-11-24). 他クライアントの小道具は残す。
         props = [a for a in world.get_actors().filter("static.prop.*")
-                 if a.type_id in podlib.ALL_PROPS + lmp_pod.ALL_PROPS
-                 or a.type_id.startswith("static.prop.lmh")
-                 or a.attributes.get("role_name") in (lmh_hub.ROLE_POD, lmh_hub.ROLE_PARCEL)]
+                 if not a.attributes.get("role_name", "").startswith("hil_")
+                 and (a.type_id in podlib.ALL_PROPS + lmp_pod.ALL_PROPS
+                      or a.type_id.startswith("static.prop.lmh")
+                      or a.attributes.get("role_name") in (lmh_hub.ROLE_POD, lmh_hub.ROLE_PARCEL))]
         for a in props + stale:
             a.destroy()
         if stale:
@@ -3538,6 +3659,7 @@ def main(argv=None):
     fleet = None
     traffic = None
     boxmgr = None
+    player_input = None
     t = 0.0
     missed = 0
     try:
@@ -3629,7 +3751,9 @@ def main(argv=None):
         if getattr(args, "policy_nav", ""):
             from delivery.rl_bridge import NavBridge
             map_name = args.map or (wmap.name.split("/")[-1] if wmap else "OitaKosen")
-            nav_bridge = NavBridge(args.policy_nav, map_name=map_name, wind_level=args.wind)
+            nav_bridge = NavBridge(args.policy_nav, map_name=map_name, wind_level=args.wind,
+                                   route=True if getattr(args, "policy_nav_route", False) else None,
+                                   route_margin=getattr(args, "policy_nav_route_margin", None))
         recovery_bridge = None
         if getattr(args, "paper1_recovery", ""):
             from delivery.paper1_bridge import Paper1RecoveryBridge
@@ -3721,6 +3845,18 @@ def main(argv=None):
             vans += lmh_vans
             lmh_shared["probe"].start(args.host, args.port,
                                       lambda: [p for v in lmh_vans for p in v.crew.pods])
+            if getattr(args, "policy_porter", ""):
+                # the porter brain drives every Mini Pod leg (pure RL, delivery/porter_bridge.py)
+                # ポーターの脳で全ミニポッドを走らせる
+                try:
+                    from delivery.porter_bridge import PorterBridge
+                    pb = PorterBridge(args.policy_porter, args.map or (wmap.name.split("/")[-1] if wmap else "OitaKosen"))
+                    for v in lmh_vans:
+                        for p in v.crew.pods:
+                            p.rl = pb
+                    lmh_shared["porter_bridge"] = pb
+                except Exception as exc:              # no checkpoint / map: code paths / 無ければ従来の経路
+                    print("[porter] brain not used: %s / ポーターの脳を使わない" % exc, flush=True)
             print("  LastMile hubs %s: 3 Mini Pods each (P%d..P%d), kerb-side paths %s, %.1f m/s, "
                   "%.0f m per trip / ミニポッド" % (
                       ", ".join("V%d" % v.vid for v in lmh_vans), 101, 100 + 3 * len(lmh_vans),
@@ -3728,6 +3864,12 @@ def main(argv=None):
                   flush=True)
         for v in vans:
             v.boxes = boxmgr
+        if args.player_pod:
+            from delivery.player import PlayerInput, PlayerPod
+            player_input = PlayerInput()
+            vans[args.player_pod - 1].player = PlayerPod(player_input, grp, log)
+            print("  player pod: van %d, input on UDP 127.0.0.1:%d / プレイヤーのポッド：%d 号車"
+                  % (args.player_pod, player_input.port, args.player_pod), flush=True)
         if not args.no_live:
             livew = live.LiveWriter(args.live_dir)
             livew.write_map(export_map(world, wmap, station, sky.chargers, boxmgr, hubs))
@@ -3775,7 +3917,15 @@ def main(argv=None):
             if not args.sync and new > frame + 1:
                 missed += new - frame - 1     # we fell behind the tick master
             frame = new
-            t = world.get_snapshot().timestamp.elapsed_seconds - t0
+            t_new = world.get_snapshot().timestamp.elapsed_seconds - t0
+            if t_new < last - 1.0:
+                # the world's clock went back: it was reloaded (every actor of ours is gone;
+                # 2026-11-27 the run carried on at t < 0 with a dead hub at (0, 0, 0)). Stop, so
+                # the pipeline starts a fresh delivery sim. / ワールドの時計が戻った＝再読込
+                # （自分のアクターは全て消えている）。終了してパイプラインに再起動させる
+                raise SystemExit("the world was reloaded (sim time %.1f s -> %.1f s): stopping "
+                                 "/ ワールドが再読込されたため終了" % (last, t_new))
+            t = t_new
             dt, last = max(t - last, 0.0), t
             if args.sync and args.speedup > 0:
                 # world.tick() returns as soon as the server has stepped, so
@@ -3796,31 +3946,37 @@ def main(argv=None):
             if args.max_batches and fleet.batches >= args.max_batches:
                 break
     finally:
-        if fleet is not None:
-            log(t, "stop")
-            summary = fleet.summary(t)
-            try:
-                summary["kpi"] = kpi.result(t)
-            except Exception as exc:          # never lose the summary over a KPI bug
-                summary["kpi"] = {"error": str(exc)}
-            if not args.sync:
-                summary["missed_ticks"] = missed
-            p1 = locals().get("recovery_bridge")
-            if getattr(p1, "paper1", False):
-                # Paper 1 bridge: counts in the summary, every decision in its own file
-                # Paper 1 ブリッジ：集計は summary、各判断は別ファイル
-                summary["paper1_recovery"] = p1.summary()
+        # a bug in the summary must never skip the actor cleanup below (vans, drones,
+        # props would be left in the world) / 集計の不具合で下のアクター片付けを飛ばさない
+        try:
+            if fleet is not None:
+                log(t, "stop")
+                summary = fleet.summary(t)
+                try:
+                    summary["kpi"] = kpi.result(t)
+                except Exception as exc:          # never lose the summary over a KPI bug
+                    summary["kpi"] = {"error": str(exc)}
+                if not args.sync:
+                    summary["missed_ticks"] = missed
+                p1 = locals().get("recovery_bridge")
+                if getattr(p1, "paper1", False):
+                    # Paper 1 bridge: counts in the summary, every decision in its own file
+                    # Paper 1 ブリッジ：集計は summary、各判断は別ファイル
+                    summary["paper1_recovery"] = p1.summary()
+                    if log.dir:
+                        with open(os.path.join(log.dir, "paper1_decisions.json"), "w") as f:
+                            json.dump(p1.history, f, indent=1,
+                                      default=lambda o: o.item() if hasattr(o, "item") else str(o))
+                    p1.close()
+                log.close(summary)
+                print(json.dumps(summary, indent=2, ensure_ascii=False, default=_json_plain))
                 if log.dir:
-                    with open(os.path.join(log.dir, "paper1_decisions.json"), "w") as f:
-                        json.dump(p1.history, f, indent=1,
-                                  default=lambda o: o.item() if hasattr(o, "item") else str(o))
-                p1.close()
-            log.close(summary)
-            print(json.dumps(summary, indent=2, ensure_ascii=False))
-            if log.dir:
-                print("log: %s" % log.dir)
-        else:
-            log.close({})
+                    print("log: %s" % log.dir)
+            else:
+                log.close({})
+        except Exception:
+            print("summary failed (cleanup goes on) / 集計に失敗（片付けは続行）", flush=True)
+            traceback.print_exc()
         if traffic is not None:
             traffic.destroy()
         for d in drones:
@@ -3833,6 +3989,8 @@ def main(argv=None):
             sky.stations.destroy()
         if livew is not None:
             livew.close()
+        if player_input is not None:
+            player_input.close()
         for a in actors:
             a.destroy()
         if args.sync:

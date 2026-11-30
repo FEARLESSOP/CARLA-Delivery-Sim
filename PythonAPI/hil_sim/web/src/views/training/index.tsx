@@ -3,7 +3,8 @@
 // 強化学習ページ：学習の操作・進捗グラフ・ウォッチモード（記録した飛行の再生）
 import { useEffect, useMemo, useRef, useState } from 'react'
 import '@/i18n/training'
-import { useT } from '@/lib/i18n'
+import { useLang, useT } from '@/lib/i18n'
+import NavEvals, { asOf, mSteps } from './evals'
 import { usePoll } from '@/lib/poll'
 import { postJSON } from '@/lib/api'
 import { StaticLayer, useCanvas } from '@/lib/canvas'
@@ -12,10 +13,17 @@ import { fmt, fmtDur } from '@/lib/fmt'
 import { Badge, Button, Card, EmptyState, Grid, KV, SectionTitle, Segmented, Select, Slider, Stat, Stepper } from '@/components/ui'
 
 interface ProgRow { steps: number; wall_s: number; wind_level: number; reached: number; crash: number; xtrack_mean: number; xtrack_max: number; guard_steps: number; battery_used: number; ep_reward: number }
-interface TrainState { brain?: string; running?: boolean; steps?: number; wind_level?: number; deadline?: number; last?: Partial<ProgRow>; round?: number; training?: string }
-type Brain = 'flight' | 'mission' | 'nav' | 'fleet' | 'drive' | 'paper1'
+interface TrainState { brain?: string; running?: boolean; steps?: number; wind_level?: number; deadline?: number; last?: Partial<ProgRow>; round?: number; training?: string; dist?: number; map?: string }
+type Brain = 'flight' | 'mission' | 'nav' | 'fleet' | 'drive' | 'paper1' | 'porter'
 interface RuleBase { deliveries: number; crashes_per_100: number; lead_mean_s: number; landing_min: number }
-interface RlState { state: TrainState; alive: boolean; progress: ProgRow[]; checkpoints: string[]; drone_checkpoints?: string[]; rule?: RuleBase | null }
+interface BrainInfo {
+  latest: { file: string; steps: number | null; mtime: number | null; metrics: Record<string, number | string | boolean | null> } | null
+  archives: { name: string; count: number; first: number | null; last: number | null }[]
+  last_run: { steps: number | null; t: number | null; reason: string | null; checkpoint: string | null; round: number | null; archived: boolean } | null
+  baseline: { name: string; what: string; result: string } | null
+  progress_updated: number | null; state_updated: number | null; error?: string
+}
+interface RlState { state: TrainState; alive: boolean; progress: ProgRow[]; checkpoints: string[]; drone_checkpoints?: string[]; rule?: RuleBase | null; info?: BrainInfo; as_of?: number }
 interface Frame { t: number; p: number[]; c: number[]; wind: number[]; cmd: number[]; dev: number; guard: boolean }
 interface Rect { x0: number; y0: number; x1: number; y1: number }
 interface Rec {
@@ -28,6 +36,8 @@ const ZONE_COL = [C.cyan, C.s3, C.violet, C.accent]
 
 function Trainer({ st, brain }: { st: RlState | null; brain: Brain }) {
   const t = useT()
+  const { lang } = useLang()
+  const info = st?.info
   const [hours, setHours] = useState(3)
   const [busy, setBusy] = useState(false)
   const s = st?.state ?? {}
@@ -44,10 +54,19 @@ function Trainer({ st, brain }: { st: RlState | null; brain: Brain }) {
         <Button variant="danger" disabled={!running} onClick={() => go({ action: 'stop', brain })}>{t('tr_stop')}</Button>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Stat size="md" label={t('tr_steps')} value={fmt((s.steps ?? 0) / 1e6, 2)} unit="M" />
+        <Stat size="md" label={t('tr_inuse')} value={info?.latest?.steps != null ? fmt(info.latest.steps / 1e6, 2) : '–'} unit="M" />
         {(brain === 'nav' || brain === 'flight') && <Stat size="md" label={t('tr_wind')} value={fmt((s.wind_level ?? 0) * 100, 0)} unit="%" />}
+        {brain === 'porter' && <Stat size="md" label={t('tr_p_distk')} value={s.dist != null ? fmt(s.dist, 0) : '–'} unit="m" />}
       </div>
       {running && <KV k={t('tr_left')} v={left > 0 ? fmtDur(left) : '–'} />}
+      {info?.latest && <KV k={t('tr_latest_file')} v={info.latest.file.replace('.zip', '')} />}
+      {brain === 'nav' && info?.latest?.metrics.route_margin != null && <KV k={t('tr_margin')} v={`${fmt(Number(info.latest.metrics.route_margin), 0)} m`} />}
+      {info?.last_run && <KV k={t('tr_lastrun')}
+        v={`${info.last_run.steps != null ? mSteps(info.last_run.steps) : info.last_run.round != null ? t('tr_f_round') + ' ' + info.last_run.round : '–'} · ${asOf(info.last_run.t, lang)}`} />}
+      {info?.last_run?.archived && <Badge tone="info">{t('tr_archived_note', { f: info.archives.map((a) => a.name).join(', ') || '–' })}</Badge>}
+      {brain === 'porter' && s.map && <KV k={t('tr_map')} v={s.map} />}
+      {brain === 'porter' && s.last && <KV k={t('tr_p_success')} v={`${fmt(Number((s.last as Record<string, number>).success ?? 0) * 100, 0)} %`}
+        tone={Number((s.last as Record<string, number>).success ?? 0) >= 0.7 ? 'good' : 'warn'} />}
       {brain === 'fleet' && s.round != null && <KV k={t('tr_f_round')} v={`${s.round} · ${s.training === 'drone' ? t('tr_f_drone') : t('tr_f_pod')}`} />}
       {brain === 'flight' && s.last && <>
         <KV k={t('tr_reached')} v={`${fmt((s.last.reached ?? 0) * 100, 0)} %`} tone={(s.last.reached ?? 0) >= 0.8 ? 'good' : 'warn'} />
@@ -59,8 +78,10 @@ function Trainer({ st, brain }: { st: RlState | null; brain: Brain }) {
   )
 }
 
-function Learning({ rows, brain, rule }: { rows: Record<string, number>[]; brain: Brain; rule?: RuleBase | null }) {
+function Learning({ rows, brain, rule, info }: { rows: Record<string, number>[]; brain: Brain; rule?: RuleBase | null; info?: BrainInfo }) {
   const t = useT()
+  const { lang } = useLang()
+  const mark = brain !== 'fleet' ? info?.latest?.steps ?? null : null
   const series: [string, number, string, string][] = brain === 'flight' ? [
     ['reached', 100, C.accent, t('tr_s_reached')], ['crash', 100, C.danger, t('tr_s_crash')],
     ['xtrack_mean', 10, C.s1, t('tr_s_xtrack')], ['wind_level', 100, C.warn, t('tr_s_wind')],
@@ -70,6 +91,10 @@ function Learning({ rows, brain, rule }: { rows: Record<string, number>[]; brain
   ] : brain === 'drive' ? [
     ['reached', 100, C.accent, t('tr_d_reached')], ['kerb', 100, C.danger, t('tr_d_kerb')], ['collision', 100, C.violet, t('tr_d_coll')],
     ['speed', 10, C.cyan, t('tr_d_speed')], ['route_len', 0.1, C.s1, t('tr_d_route')], ['traffic', 10, C.warn, t('tr_d_traffic')],
+  ] : brain === 'porter' ? [
+    ['success', 100, C.accent, t('tr_p_success')], ['door', 100, C.cyan, t('tr_p_door')], ['lobby', 100, C.violet, t('tr_p_lobby')],
+    ['return', 100, C.s1, t('tr_p_dock')], ['hit_pedestrian', 100, C.danger, t('tr_p_hit')], ['rule_success', 100, C.fg2, t('tr_p_rule')],
+    ['dist', 0.1, C.warn, t('tr_p_dist')],
   ] : brain === 'nav' ? [
     ['delivered', 100, C.cyan, t('tr_n_delivered')], ['reached', 100, C.accent, t('tr_n_reached')], ['crash_obstacle', 100, C.danger, t('tr_n_obst')],
     ['crash_nofly', 100, C.violet, t('tr_n_nofly')], ['dist', 0.1, C.s1, t('tr_n_dist')], ['wind_level', 100, C.warn, t('tr_s_wind')],
@@ -78,7 +103,11 @@ function Learning({ rows, brain, rule }: { rows: Record<string, number>[]; brain
     ['lead_mean_s', 1 / 60, C.s1, t('tr_m_lead')], ['landing_min', 1, C.warn, t('tr_m_land')],
   ]
   const fr = rule as unknown as Record<string, number> | null | undefined
-  const foot = brain === 'flight' ? t('tr_pid') : brain === 'nav' ? t('tr_n_base') : brain === 'drive' ? t('tr_d_base')
+  // baselines from rl_delivery/research/baselines.csv (nav / drive / flight) / 基準は baselines.csv から
+  const csvBase = info?.baseline ? t('tr_base_csv', { r: info.baseline.result }) : ''
+  const lastRow = rows.length ? rows[rows.length - 1] : null
+  const foot = brain === 'porter' ? (lastRow ? t('tr_p_base', { r: fmt(Number(lastRow.rule_success ?? 0) * 100, 0) }) : '')
+    : brain === 'flight' || brain === 'nav' || brain === 'drive' ? csvBase
     : brain === 'fleet' ? (fr ? t('tr_f_base', { d: fmt(fr.deliveries_per_h, 1), c: fmt(fr.crashes_per_100, 1), s: fmt(fr.stranded, 1), h: fmt(fr.hover_s_per_h, 0) }) : '')
     : rule ? t('tr_m_base', {
     d: fmt(rule.deliveries, 1), c: fmt(rule.crashes_per_100, 1), l: fmt(rule.lead_mean_s / 60, 0), b: fmt(rule.landing_min, 0) }) : ''
@@ -95,6 +124,13 @@ function Learning({ rows, brain, rule }: { rows: Record<string, number>[]; brain
     const xs = rows.map((r, k) => (byRound ? k + 1 : r.steps))
     const mx = xs[xs.length - 1] || 1
     g.fillText(byRound ? `${rows.length} rounds` : `${fmt(mx / 1e6, 1)}M steps`, w - 80, h - 5)
+    if (mark != null && mark <= mx) {
+      // the checkpoint ``latest`` gives: rows after it belong to archived runs / latest の位置（以降は保管済みの学習）
+      const x = L + (w - L - 4) * (mark / mx)
+      g.save(); g.setLineDash([4, 4]); g.strokeStyle = C.fg2; g.lineWidth = 1
+      g.beginPath(); g.moveTo(x, T); g.lineTo(x, h - B); g.stroke(); g.restore()
+      g.fillStyle = C.fg2; g.fillText(`latest ${fmt(mark / 1e6, 1)}M`, Math.min(x + 4, w - 90), T + 10)
+    }
     for (const [k, sc, col] of series) {
       g.strokeStyle = col; g.lineWidth = 2; g.beginPath()
       rows.forEach((r, i) => {
@@ -103,9 +139,10 @@ function Learning({ rows, brain, rule }: { rows: Record<string, number>[]; brain
       })
       g.stroke()
     }
-  }, [rows, brain])
+  }, [rows, brain, mark])
   return (
-    <Card title={t('tr_learning')} wide footer={foot}>
+    <Card title={t('tr_learning')} wide footer={<>{foot}{foot ? ' ' : ''}{t('tr_asof', { t: asOf(info?.progress_updated, lang) })}
+      {mark != null && rows.length > 0 && mark < Number(rows[rows.length - 1].steps ?? 0) ? ' ' + t('tr_after_latest') : ''}</>}>
       {rows.length ? <canvas ref={ref} className="h-56 w-full" aria-label={t('tr_learning')} /> : <EmptyState>{t('tr_noprog')}</EmptyState>}
       <ul className="flex flex-wrap gap-3 text-xs text-fg-mute">
         {series.map(([k, , col, lab]) => <li key={k} className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-4" style={{ background: col }} />{lab}</li>)}
@@ -888,25 +925,139 @@ function DriveWatch({ ckpts }: { ckpts: string[] }) {
   )
 }
 
+// ---- porter bots: one sidewalk trip on the surface map / ポーター：歩道の 1 回の走行 ----
+interface PFrame { t: number; x: number; y: number; yaw: number; v: number; peds: number[][]; cell: number; hand: boolean }
+interface PRec {
+  checkpoint: string; map: string; mode: string; seed: number; dist: number; frames: PFrame[]
+  crop: { x0: number; y0: number; res: number; w: number; h: number; data: string }
+  goal: number[]; face: number; foot: number[]; hub: number[][]; kpi: Record<string, number | string | boolean>
+}
+// surface classes of env_porter.py (WALL WALK CROSS ROAD LAWN PRIVATE LOBBY DOOR SIDE BAY) / 地面の種類
+const PCOL: [number, number, number][] = [[44, 46, 52], [214, 216, 220], [34, 190, 214], [96, 99, 106], [88, 150, 76],
+  [176, 156, 120], [224, 190, 70], [240, 130, 40], [150, 128, 196], [210, 70, 200]]
+
+function PorterMap({ rec, i }: { rec: PRec; i: number }) {
+  const img = useMemo(() => {
+    const c = rec.crop, raw = atob(c.data)
+    const cv = document.createElement('canvas'); cv.width = c.w; cv.height = c.h
+    const g = cv.getContext('2d')!, id = g.createImageData(c.w, c.h)
+    for (let k = 0; k < c.w * c.h; k++) {
+      const col = PCOL[raw.charCodeAt(k)] ?? PCOL[0]
+      id.data[4 * k] = col[0]; id.data[4 * k + 1] = col[1]; id.data[4 * k + 2] = col[2]; id.data[4 * k + 3] = 255
+    }
+    g.putImageData(id, 0, 0)
+    return cv
+  }, [rec])
+  const ref = useCanvas((g, w, h) => {
+    const c = rec.crop, W = c.w * c.res, H = c.h * c.res
+    const s = Math.min(w / W, h / H), ox = (w - W * s) / 2, oy = (h - H * s) / 2
+    const P = (x: number, y: number): [number, number] => [ox + (x - c.x0) * s, oy + (y - c.y0) * s]
+    g.fillStyle = C.bg; g.fillRect(0, 0, w, h)
+    g.imageSmoothingEnabled = false
+    g.drawImage(img, ox, oy, W * s, H * s)
+    g.fillStyle = 'rgba(210,70,200,0.85)'; g.beginPath()
+    rec.hub.forEach((p, k) => { const [a, b] = P(p[0], p[1]); if (k) g.lineTo(a, b); else g.moveTo(a, b) }); g.closePath(); g.fill()
+    const [gx, gy] = P(rec.goal[0], rec.goal[1])
+    g.strokeStyle = '#22c55e'; g.lineWidth = 3; g.beginPath(); g.arc(gx, gy, Math.max(6, 0.6 * s), 0, Math.PI * 2); g.stroke()
+    g.beginPath(); g.moveTo(gx, gy); g.lineTo(gx + Math.cos(rec.face) * 14, gy + Math.sin(rec.face) * 14); g.stroke()
+    g.strokeStyle = '#ef4444'; g.lineWidth = 2; g.beginPath()
+    rec.frames.slice(0, i + 1).forEach((f, k) => { const [a, b] = P(f.x, f.y); if (k) g.lineTo(a, b); else g.moveTo(a, b) }); g.stroke()
+    const f = rec.frames[i]
+    if (!f) return
+    g.fillStyle = '#3b82f6'
+    for (const p of f.peds) { const [a, b] = P(p[0], p[1]); g.beginPath(); g.arc(a, b, Math.max(3, 0.28 * s), 0, Math.PI * 2); g.fill() }
+    const [rx, ry] = P(f.x, f.y), L = Math.max(7, 0.35 * s), Wd = Math.max(5, 0.27 * s)
+    g.save(); g.translate(rx, ry); g.rotate(f.yaw)
+    g.fillStyle = f.hand ? '#facc15' : '#f8fafc'; g.strokeStyle = '#0f172a'; g.lineWidth = 1.5
+    g.fillRect(-L, -Wd, 2 * L, 2 * Wd); g.strokeRect(-L, -Wd, 2 * L, 2 * Wd)
+    g.fillStyle = '#0f172a'; g.beginPath(); g.moveTo(L, 0); g.lineTo(L - 5, -4); g.lineTo(L - 5, 4); g.closePath(); g.fill()
+    g.restore()
+  }, [rec, i, img])
+  return <canvas ref={ref} className="h-[460px] w-full" aria-label="porter trip" />
+}
+
+function PorterWatch({ ckpts }: { ckpts: string[] }) {
+  const t = useT()
+  const [ck, setCk] = useState(ckpts.length ? 'latest' : 'rule')
+  const [mode, setMode] = useState('any')
+  const [seed, setSeed] = useState(7)
+  const [rec, setRec] = useState<PRec | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const r = useReplay(rec as unknown as Rec | null)
+  const record = async () => {
+    setBusy(true); setErr(null)
+    try { setRec(await postJSON<PRec>('/rl/watch', { brain: 'porter', checkpoint: ck, seed, ...(mode !== 'any' ? { mode } : {}) })) }
+    catch (e) { setErr(String(e)) } finally { setBusy(false) }
+  }
+  const opts = [...(ckpts.length ? [{ value: 'latest', label: t('tr_latest') }] : []), { value: 'rule', label: t('tr_p_rulepick') },
+    ...ckpts.slice().reverse().map((c) => ({ value: c, label: c.replace('step_', '').replace('.zip', '').replace(/^0+/, '') + ' steps' }))]
+  const k = rec?.kpi
+  const outcome = k ? String(k.outcome ?? '') : ''
+  return (
+    <>
+      <Card title={t('tr_watch')} className="xl:col-span-3" footer={t('tr_p_legend')}>
+        <div className="grid gap-3 md:grid-cols-4">
+          <Select label={t('tr_ckpt')} value={ck} options={opts} onChange={setCk} />
+          <Select label={t('tr_p_mode')} value={mode} onChange={setMode} options={[{ value: 'any', label: t('tr_p_m_any') },
+            { value: 'door', label: t('tr_p_m_door') }, { value: 'lobby', label: t('tr_p_m_lobby') }, { value: 'return', label: t('tr_p_m_return') }]} />
+          <Stepper label={t('tr_seed')} value={seed} min={0} max={9999} onChange={setSeed} />
+          <div className="flex items-end"><Button variant="primary" busy={busy} onClick={record}>{busy ? t('tr_recording') : t('tr_record')}</Button></div>
+        </div>
+        {err && <Badge tone="bad">{t('tr_err_msg')}: {err.slice(0, 160)}</Badge>}
+        {rec ? <>
+          <PorterMap rec={rec} i={r.i} />
+          <div className="flex flex-wrap items-center gap-3">
+            <Button size="sm" onClick={() => { if (r.i >= rec.frames.length - 1) r.setI(0); r.setPlay(!r.play) }}>{r.play ? t('tr_pause') : t('tr_play')}</Button>
+            <Segmented size="sm" label={t('tr_speed')} value={r.speed} onChange={r.setSpeed}
+              options={['1', '5', '20', '100'].map((v) => ({ value: v, label: `${v}×` }))} />
+            <div className="min-w-[240px] flex-1">
+              <Slider label={t('tr_time')} value={r.i} min={0} max={rec.frames.length - 1} onChange={(v) => { r.setPlay(false); r.setI(v) }}
+                format={(v) => `${fmt(rec.frames[v]?.t ?? 0, 1)} s`} />
+            </div>
+          </div>
+        </> : <EmptyState>{t('tr_p_none')}</EmptyState>}
+      </Card>
+      <Card title={t('tr_episode')}>
+        {k && rec && <>
+          <KV k={t('tr_p_outcome')} v={outcome} tone={k.success ? 'good' : 'bad'} />
+          <KV k={t('tr_p_mode')} v={t(`tr_p_m_${rec.mode}`)} />
+          <KV k={t('tr_map')} v={`${rec.map} · ${fmt(rec.dist, 0)} m`} />
+          <KV k={t('tr_p_time')} v={`${fmt(Number(k.steps ?? 0) * 0.25, 0)} s`} />
+          <KV k={t('tr_p_road')} v={`${fmt(Number(k.road_s ?? 0), 1)} s`} tone={Number(k.road_s ?? 0) > 0 ? 'warn' : 'good'} />
+          <KV k={t('tr_p_red')} v={`${fmt(Number(k.red_s ?? 0), 1)} s`} tone={Number(k.red_s ?? 0) > 0 ? 'bad' : 'good'} />
+          <KV k={t('tr_p_bumps')} v={String(k.bumps ?? 0)} tone={Number(k.bumps ?? 0) > 0 ? 'warn' : 'good'} />
+          <KV k={t('tr_p_near')} v={`${fmt(Number(k.near_s ?? 0), 1)} s`} />
+          <KV k={t('tr_p_wrong')} v={String(k.wrong ?? 0)} />
+        </>}
+      </Card>
+    </>
+  )
+}
+
 export default function TrainingView() {
   const t = useT()
   const [brain, setBrain] = useState<Brain>('fleet')
-  const { data } = usePoll<RlState>(`/rl/state?brain=${brain === 'paper1' ? 'fleet' : brain}`, 5000)
+  // Paper 1 shows its own replay card only: no trainer poll / Paper 1 は学習状態を取得しない
+  const { data } = usePoll<RlState>(brain === 'paper1' ? null : `/rl/state?brain=${brain}`, 5000)
   const st = data && (data as RlState & { _b?: string }) ? data : null
   return (
     <div className="flex flex-col gap-4">
       <SectionTitle sub={t('tr_sub')}>{t('tr_title')}</SectionTitle>
       <Segmented label={t('tr_brain')} value={brain} onChange={setBrain}
-        options={[{ value: 'paper1', label: t('tr_b_paper1') }, { value: 'fleet', label: t('tr_b_fleet') }, { value: 'drive', label: t('tr_b_drive') },
-          { value: 'nav', label: t('tr_b_nav') }, { value: 'mission', label: t('tr_b_mission') + t('tr_retired') },
+        options={[{ value: 'paper1', label: t('tr_b_paper1') }, { value: 'fleet', label: t('tr_b_fleet') }, { value: 'drive', label: t('tr_b_drive') + t('tr_retired') },
+          { value: 'nav', label: t('tr_b_nav') }, { value: 'porter', label: t('tr_b_porter') }, { value: 'mission', label: t('tr_b_mission') + t('tr_retired') },
           { value: 'flight', label: t('tr_b_flight') + t('tr_retired') }]} />
       {brain === 'paper1' ? <Grid cols={4}><Paper1Watch /></Grid> : <Grid cols={4}>
         <Trainer key={`t-${brain}`} st={st} brain={brain} />
-        <Learning rows={(st?.progress ?? []) as unknown as Record<string, number>[]} brain={brain} rule={st?.rule} />
+        <Learning rows={(st?.progress ?? []) as unknown as Record<string, number>[]} brain={brain} rule={st?.rule} info={st?.info} />
         {brain === 'fleet' ? <FleetWatch pods={st?.checkpoints ?? []} drones={st?.drone_checkpoints ?? []} />
           : brain === 'drive' ? <DriveWatch ckpts={st?.checkpoints ?? []} />
           : brain === 'flight' ? <Watch ckpts={st?.checkpoints ?? []} />
-          : brain === 'nav' ? <NavWatch ckpts={st?.checkpoints ?? []} /> : <MissionWatch ckpts={st?.checkpoints ?? []} />}
+          : brain === 'nav' ? <NavWatch ckpts={st?.checkpoints ?? []} />
+          : brain === 'porter' ? <PorterWatch key={`pw-${(st?.checkpoints ?? []).length > 0}`} ckpts={st?.checkpoints ?? []} />
+          : <MissionWatch ckpts={st?.checkpoints ?? []} />}
+        {brain === 'nav' && <NavEvals />}
       </Grid>}
     </div>
   )

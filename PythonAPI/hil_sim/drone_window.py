@@ -53,6 +53,7 @@ except IndexError:
 import carla  # noqa: E402
 import numpy as np  # noqa: E402
 import pygame  # noqa: E402
+import world_keys  # noqa: E402  (keys that act on the world / 世界のキー)
 
 from delivery import live as delivery_live  # noqa: E402
 from delivery.drone_sensors import CAMERAS, CAMERA_ORDER, IN_POD  # noqa: E402
@@ -133,7 +134,8 @@ def warnings_of(d):
 class Cam(object):
     """One camera sensor and its newest frame as a pygame surface. / カメラ 1 台。"""
 
-    def __init__(self, world, size, fov, tf, parent, drone, tick=0.0):
+    def __init__(self, world, size, fov, tf, parent, drone, tick=0.0, role_name=None):
+        # role_name: another window's sensor tag (play_delivery.py) / 別ウィンドウ用のタグ
         bp = world.get_blueprint_library().find("sensor.camera.rgb")
         bp.set_attribute("image_size_x", str(size[0]))
         bp.set_attribute("image_size_y", str(size[1]))
@@ -141,8 +143,9 @@ class Cam(object):
         if tick > 0:
             bp.set_attribute("sensor_tick", str(tick))
         if bp.has_attribute("role_name"):
-            bp.set_attribute("role_name", role(drone))
+            bp.set_attribute("role_name", role_name or role(drone))
         self.surface, self.size = None, size
+        self.frame_tf = None        # camera pose of the shown frame / 表示中フレームのカメラ姿勢
         self.parent = parent.id if parent is not None else None
         self.sensor = world.spawn_actor(bp, tf, attach_to=parent) if parent is not None else world.spawn_actor(bp, tf)
         weak = weakref.ref(self)
@@ -155,6 +158,7 @@ class Cam(object):
             return
         a = np.frombuffer(image.raw_data, dtype=np.uint8).reshape(image.height, image.width, 4)
         self.surface = pygame.surfarray.make_surface(a[:, :, 2::-1].swapaxes(0, 1))
+        self.frame_tf = image.transform
 
     def move(self, loc, rot):
         self.sensor.set_transform(carla.Transform(carla.Location(*loc), carla.Rotation(
@@ -174,10 +178,12 @@ class Cam(object):
                 pass
 
 
-def sweep(client, world, drone):
-    """Destroy sensors a killed window for this drone left behind. / 残骸の掃除。"""
+def sweep(client, world, drone, role_name=None):
+    """Destroy sensors a killed window for this drone (or ``role_name``) left
+    behind. / 残骸の掃除。"""
+    tag = role_name or role(drone)
     stale = [a.id for a in world.get_actors().filter("sensor.*")
-             if a.attributes.get("role_name") == role(drone)]
+             if a.attributes.get("role_name") == tag]
     if stale:
         client.apply_batch([carla.command.DestroyActor(i) for i in stale])
         print("[drone_window] removed %d sensor(s) left by an earlier window" % len(stale))
@@ -444,6 +450,7 @@ def main(argv=None):
                 if e.type == pygame.QUIT:
                     return 0
                 if e.type == pygame.KEYDOWN:
+                    world_keys.handle_viewer(pygame, e)   # O overlay, C weather, F5 map / 世界のキー
                     if e.key in (pygame.K_ESCAPE, pygame.K_q):
                         return 0
                     if e.key == pygame.K_F11:

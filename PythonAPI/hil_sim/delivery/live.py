@@ -22,11 +22,34 @@ DEFAULT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 STATE, MAP, COMMANDS = "state.json", "map.json", "commands.jsonl"
 
 
+def _plain(o):
+    """numpy scalars / arrays -> plain Python for JSON (the RL flight state carries
+    numpy bools; that crashed delivery_sim four times on 2026-11-26).
+    numpy の値を JSON 用の Python 値に変換（RL 飛行の numpy bool で落ちていた）。"""
+    if hasattr(o, "item") and callable(o.item):
+        try:
+            return o.item()
+        except (ValueError, TypeError):
+            pass
+    if hasattr(o, "tolist"):
+        return o.tolist()
+    raise TypeError("Object of type %s is not JSON serializable" % type(o).__name__)
+
+
 def write_json(path, obj):
     tmp = "%s.%d.tmp" % (path, os.getpid())
-    with open(tmp, "w") as f:
-        json.dump(obj, f, separators=(",", ":"))
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "w") as f:
+            json.dump(obj, f, separators=(",", ":"), default=_plain)
+        os.replace(tmp, path)
+    except BaseException:
+        # a value json cannot write: no half-written temp file left behind
+        # JSON に書けない値：書きかけの一時ファイルを残さない
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def read_json(path):

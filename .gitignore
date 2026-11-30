@@ -105,6 +105,8 @@ traffic_heartbeat.json
 ffb_tuning.json
 ffb_presets.json
 vehicle_tuning.json
+drone_rates.json
+drone_rates.json.tmp
 history
 history.txt
 

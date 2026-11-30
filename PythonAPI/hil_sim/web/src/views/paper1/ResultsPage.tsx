@@ -21,7 +21,9 @@ interface Check { id: string; label: string; detail: string; summary: Record<str
 interface Data {
   scenarios: string[]; results: Row[]; diffs: Diff[]; training: Record<string, Record<string, number | null>[]>
   checks: Check[]; tuning: { B4: Tune[]; B5: Tune[] } | null; tuning2: { B4: (Tune & { carla_chargers_of_22: number | null })[] } | null
-  carla: { file: string; hardware: string; b4: string; runs: Record<string, Record<string, number | null | Record<string, number>>> }[]
+  carla: { file: string; hardware: string; b4: string; seed: number | null; date: string | null; runs: Record<string, Record<string, number | null | Record<string, number>>> }[]
+  carla_combined?: { n: number; seeds: number[]; files: string[]; sim_minutes: (number | null)[][]
+    rows: { metric: string; per_seed: (number | null)[]; mean: number | null; p: number | null; lo: number | null; hi: number | null }[] }
   diagnosis: { decisions: number; live_B4conf: Record<string, number>; replay: Record<string, Record<string, number>>; pod_battery_median: Record<string, number>
     drone_battery_median: number; B4conf_if_pod_battery: Record<string, Record<string, number>>; B2_sure_of_pod: number[]; causes: string[]; ruled_out: string[]; fix: string } | null
   causes: { crashes: Record<string, number>; recovery_failures: Record<string, number> } | null
@@ -208,12 +210,13 @@ export default function ResultsPage() {
         {data.carla?.length > 0 ? <Section id="carla" title={t('p1r_s_carla')} note={t('p1r_s_carla_n')}>
           <div className="overflow-x-auto">
             <table className="num w-full border-collapse text-xs">
-              <thead><tr className="text-fg-mute">{['p1r_cr_test', 'p1r_cr_method', 'p1r_cr_deliv', 'p1r_cr_drone', 'p1r_cr_failed', 'p1r_cr_crash', 'p1r_cr_charge', 'p1r_cr_wait', 'p1r_cr_ready'].map((k, i) =>
-                <th key={k} className={`border-b border-line px-2 py-1.5 font-medium ${i > 1 ? 'text-right' : 'text-left'}`}>{t(k)}</th>)}</tr></thead>
+              <thead><tr className="text-fg-mute">{['p1r_cr_day', 'p1r_cr_test', 'p1r_cr_method', 'p1r_cr_deliv', 'p1r_cr_drone', 'p1r_cr_failed', 'p1r_cr_crash', 'p1r_cr_charge', 'p1r_cr_wait', 'p1r_cr_ready'].map((k, i) =>
+                <th key={k} className={`border-b border-line px-2 py-1.5 font-medium ${i > 2 ? 'text-right' : 'text-left'}`}>{t(k)}</th>)}</tr></thead>
               <tbody>{data.carla.flatMap((c) => Object.entries(c.runs).map(([m, r]) => {
                 const isB4 = m === 'B4'
                 const p = r.paper1 as Record<string, number> | null | undefined
                 return <tr key={c.file + m} className={`hover:bg-muted/60 ${isB4 ? '' : 'text-fg-mute'}`}>
+                  <td className="border-b border-line/50 px-2 py-1.5 whitespace-nowrap" title={c.file}>{isB4 ? `${c.date ?? '–'} · ${t('p1r_cr_seed', { s: c.seed ?? '?' })}` : ''}</td>
                   <td className="border-b border-line/50 px-2 py-1.5 font-sans">{t(c.hardware === 'typical' ? 'p1r_cr_typ' : 'p1r_cr_carla')}</td>
                   <td className="border-b border-line/50 px-2 py-1.5 font-sans font-semibold">
                     {isB4 ? <><span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: MCOL[c.b4] }} />{MNAME[c.b4]}</> : t('p1r_cr_code')}
@@ -229,11 +232,39 @@ export default function ResultsPage() {
           <Bars rows={data.carla.map((c) => {
             const k = Object.keys(c.runs)
             const b4 = c.runs.B4, code = c.runs[k.find((x) => x !== 'B4') ?? 'off']
-            return { key: c.file, label: `${t(c.hardware === 'typical' ? 'p1r_cr_typ' : 'p1r_cr_carla')} · ${c.b4}`, segs: [
+            return { key: c.file, label: `${c.date?.slice(5, 10) ?? ''} ${t('p1r_cr_seed', { s: c.seed ?? '?' })} · ${t(c.hardware === 'typical' ? 'p1r_cr_typ' : 'p1r_cr_carla')} · ${c.b4}`, segs: [
               { key: 'd', label: t('p1r_cr_dwait'), color: (num(b4?.mean_wait_s) ?? 0) < (num(code?.mean_wait_s) ?? 0) ? C.accent : C.danger,
                 value: Math.abs((num(code?.mean_wait_s) ?? 0) - (num(b4?.mean_wait_s) ?? 0)) }] }
           })} unit="s" digits={0} aria="order waiting time saved by B4 in CARLA" labelWidth={210} />
           <p className="text-[11px] text-fg-mute">{t('p1r_cr_note')}</p>
+          {data.carla_combined && data.carla_combined.n >= 2 && <>
+            <div className="text-xs font-semibold text-fg-2">{t('p1r_cc_t', { n: data.carla_combined.n, s: data.carla_combined.seeds.join(', ') })}</div>
+            <div className="overflow-x-auto">
+              <table className="num w-full border-collapse text-xs">
+                <thead><tr className="text-fg-mute">
+                  <th className="border-b border-line px-2 py-1.5 text-left font-medium">{t('p1r_cc_meas')}</th>
+                  {data.carla_combined.seeds.map((sd) => <th key={sd} className="border-b border-line px-2 py-1.5 text-right font-medium">{t('p1r_cr_seed', { s: sd })}</th>)}
+                  <th className="border-b border-line px-2 py-1.5 text-right font-medium">{t('p1r_cc_mean')}</th>
+                  <th className="border-b border-line px-2 py-1.5 text-right font-medium">{t('p1r_cc_ci')}</th>
+                  <th className="border-b border-line px-2 py-1.5 text-right font-medium">p</th>
+                </tr></thead>
+                <tbody>{data.carla_combined.rows.map((r) => {
+                  const sec = r.metric === 'mean_wait_s' || r.metric === 'ready_mean_s'
+                  const d = sec ? 0 : 1
+                  const u = sec ? ' s' : ''
+                  const sig = r.p != null && r.p < 0.05
+                  return <tr key={r.metric} className="hover:bg-muted/60">
+                    <td className="border-b border-line/50 px-2 py-1.5 font-sans">{t(`p1r_cc_${r.metric}`)}</td>
+                    {r.per_seed.map((v, i) => <td key={i} className="border-b border-line/50 px-2 py-1.5 text-right">{v == null ? '–' : fmtN(v, d, true) + u}</td>)}
+                    <td className={`border-b border-line/50 px-2 py-1.5 text-right font-semibold ${sig ? 'text-accent' : ''}`}>{r.mean == null ? '–' : fmtN(r.mean, d, true) + u}</td>
+                    <td className="border-b border-line/50 px-2 py-1.5 text-right text-fg-mute">{r.lo == null || r.hi == null ? '–' : `${fmtN(r.lo, d, true)} … ${fmtN(r.hi, d, true)}`}</td>
+                    <td className="border-b border-line/50 px-2 py-1.5 text-right">{r.p == null ? '–' : r.p < 0.001 ? '<0.001' : fmtN(r.p, 2)}</td>
+                  </tr>
+                })}</tbody>
+              </table>
+            </div>
+            <p className="text-[11px] text-fg-mute">{t('p1r_cc_note', { f: data.carla_combined.files.join(', ') })}</p>
+          </>}
           {data.diagnosis && <div className="rounded-xl border border-line bg-card-2 p-3 text-xs text-fg-2">
             <div className="mb-1.5 text-sm font-semibold text-fg">{t('p1r_dg_t')}</div>
             <ul className="flex list-disc flex-col gap-1 pl-4">

@@ -10,6 +10,11 @@
             "name": "OitaStation",
             "path": "/Game/Japan/Maps/OitaStation",
             "use_carla_materials": false
+        },
+        {
+            "name": "Sakuragaoka",
+            "path": "/Game/Japan/Maps/Sakuragaoka",
+            "use_carla_materials": false
         }
     ]
 }

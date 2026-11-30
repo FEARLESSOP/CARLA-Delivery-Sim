@@ -8,6 +8,14 @@ export function usePoll<T>(url: string | null, ms: number, enabled = true) {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<string | null>(null)
   const tick = useRef<() => void>(() => {})
+  // a new URL (another brain, another map) drops the old URL's answer, so a
+  // view never shows one brain's rows under another's name
+  // URL が変わったら前の URL の結果を捨てる（別ブレインの行を表示しない）
+  const [dataUrl, setDataUrl] = useState(url)
+  if (dataUrl !== url) {
+    setDataUrl(url)
+    setData(null)
+  }
 
   useEffect(() => {
     if (!url || !enabled) return

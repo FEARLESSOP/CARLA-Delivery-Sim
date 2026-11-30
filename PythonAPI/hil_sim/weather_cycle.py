@@ -75,6 +75,11 @@ def load_settings(path=SETTINGS_PATH):
             s.update({k: v for k, v in json.load(fh).items() if k in DEFAULTS})
     except (OSError, ValueError):
         pass
+    for k in ("day_minutes", "rain_chance", "lamp_lumens"):
+        try:                        # a bad number falls back to the default / 不正値は既定値に
+            s[k] = float(s[k])
+        except (TypeError, ValueError):
+            s[k] = float(DEFAULTS[k])
     s["day_minutes"] = max(1.0, min(1440.0, float(s["day_minutes"])))
     s["rain_chance"] = max(0.0, min(1.0, float(s["rain_chance"])))
     if s["force"] not in ("auto",) + tuple(STATES):

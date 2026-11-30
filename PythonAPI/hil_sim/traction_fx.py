@@ -137,6 +137,13 @@ class SkidMarks(object):
     # -- one tick / 1 tick
     def step(self, dt=0.05):
         if not self.alive():
+            # no hero (play mode none / drone / delivery): look once a second,
+            # not every tick (a get_actors() scan 30 times a second)
+            # hero なし（運転窓なし等）：毎 tick ではなく 1 秒に 1 回だけ探す
+            now = time.monotonic()
+            if self.car is None and now < getattr(self, "next_search", 0.0):
+                return
+            self.next_search = now + 1.0
             self.attach(find_hero(self.world, self.args.role))
             if self.car is None:
                 return

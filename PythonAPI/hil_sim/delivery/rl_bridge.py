@@ -38,7 +38,7 @@ if HIL_SIM not in sys.path:
 
 from rl_delivery.drone_dyn import Drone, MAX_TILT
 from rl_delivery.env_flight import load_map
-from rl_delivery.env_nav import Heights, rot, RAYS, RANGE, NOFLY_DIRS, NOFLY_RANGE
+from rl_delivery.env_nav import Heights, rot, RAYS, RANGE, NOFLY_DIRS, NOFLY_RANGE, GeoRoute, nofly_zones
 from rl_delivery.wind import BuildingGrid, Wind
 from delivery.drone import Mission, ASCEND, DONE, HOLD, TAKEOFF, TO_MEET  # noqa: E402  (LastMile missions)
 
@@ -72,6 +72,20 @@ def resolve_checkpoint(brain, path_or_kw):
     return os.path.abspath(zips[-1])
 
 
+def checkpoint_route_margin(path):
+    """The GeoRoute corner margin a nav checkpoint trained with: "route_margin" in its JSON
+    (train.py --route-margin), else GeoRoute.MARGIN (1 m, every brain before 2026-11-25).
+    航法チェックポイントの学習時の角の余白（JSON に無ければ 1 m）。"""
+    try:
+        with open(str(path)[:-4] + ".json") as f:
+            m = json.load(f).get("route_margin")
+        if m is not None:
+            return float(m)
+    except (OSError, ValueError, TypeError):
+        pass
+    return float(GeoRoute.MARGIN)
+
+
 class RLNavFlight(object):
     """Drone flight controlled by a trained RecurrentPPO neural policy.
 
@@ -82,7 +96,8 @@ class RLNavFlight(object):
     """
 
     def __init__(self, model, heights, map_data, home_fn, hover_point,
-                 drop_height=3.0, leg_z=None, rng=None, wind_level=0.0):
+                 drop_height=3.0, leg_z=None, rng=None, wind_level=0.0, nofly=None, route=False,
+                 route_margin=None):
         self.is_rl = True
         self.model = model
         self.H = heights
@@ -97,7 +112,13 @@ class RLNavFlight(object):
         self.ray_d = np.linspace(2.0, RANGE, 20)
         ang8 = np.arange(NOFLY_DIRS) * 2 * math.pi / NOFLY_DIRS
         self.nf_dirs = np.stack([np.cos(ang8), np.sin(ang8)], 1)
-        self.nofly = self.m.get("zones", {}).get("nofly", [])
+        # the CARLA sim's no-fly zones (data/delivery_zones.json via NavBridge), else the map copy
+        # CARLA シムと同じ飛行禁止区域（NavBridge から）、無ければ地図の写し
+        self.nofly = list(nofly) if nofly is not None else self.m.get("zones", {}).get("nofly", [])
+        # route goal (env_nav goal_route, opt-in): the goal input points at the next corner of
+        # the shortest legal path round the no-fly zones, corners route_margin m outside them (the
+        # training's margin, NavBridge) / 目標を合法経路の次の角へ（任意、角の余白は学習と同じ）
+        self.route = GeoRoute(self.nofly, margin=route_margin) if route else None
 
         # Initial drone state starting at the pod dock/roof
         start_pos = tuple(home_fn())
@@ -205,13 +226,16 @@ class RLNavFlight(object):
 
     def _obs(self):
         p, v, acc, roll, pitch, yaw = self.drone.sensors(self.rng)
-        gp = self.goal - p
+        if self.route is not None:
+            gp, dist = self.route.goal_vec(self.goal, p)    # as env_nav goal_route / env_nav と同じ
+        else:
+            gp = self.goal - p
+            dist = float(np.linalg.norm(gp[:2]))
         g_here = float(self.H.ground_at(p[0], p[1]))
         t_here = float(self.H.top_at(p[0], p[1]))
         rng = self._ranges(self.drone.p)
         rng_low = self._ranges(self.drone.p, -5.0)[::2]
         nfd = self._nofly_dist(self.drone.p)
-        dist = float(np.linalg.norm(gp[:2]))
         o = np.concatenate([
             rot(yaw, gp) / 100.0,
             rot(yaw, v) / 15.0,
@@ -252,10 +276,19 @@ class RLNavFlight(object):
         # Handle parcel winch hover dwell at drop
         if self.state == DROP:
             self._timer -= dt
-            # Hover in place while lowering
-            w = np.zeros(3)
-            self.drone.step(np.zeros(4), w, dt)
-            self.pos = tuple(self.drone.p)
+            # Hold position while the winch lowers the parcel (a flight controller's position
+            # hold). Until 2026-11-25 this stepped the dynamics with a zero command, which only
+            # holds the attitude: the drone kept its entry speed (sinking ~1-2 m/s, drifting
+            # up to 2 m/s) for the 3 s, unchecked for crashes, and in the CARLA-trip check it
+            # ended inside the tree or building next to the drop (6 of 7 obstacle crashes).
+            # The brain was never trained on this dwell (env_nav delivers instantly).
+            # 投下中は位置保持。以前はゼロ指令で物理を進めたため、進入時の速度のまま 3 秒間
+            # 沈下・横流れし（衝突判定なし）、投下点横の木や建物に入っていた。
+            d = self.drone
+            d.v, d.acc = np.zeros(3), np.zeros(3)
+            d.roll = d.pitch = 0.0
+            d.thr = 1.0
+            self.pos = tuple(d.p)
             if self._timer <= 0.0:
                 events.append(("delivered", 0))
                 self.phase = 1
@@ -340,7 +373,8 @@ class _MeetLeg(RLNavFlight):
     def __init__(self, nav, start, drop, mission, rng):
         self.mission = mission                      # read by _update_goal during __init__
         super().__init__(nav.model, nav.heights, nav.map_data, lambda: tuple(start), drop,
-                         rng=rng, wind_level=nav.wind_level)
+                         rng=rng, wind_level=nav.wind_level, nofly=nav.nofly, route=nav.route,
+                         route_margin=nav.route_margin)
 
     def _update_goal(self):
         if self.phase == 0:
@@ -454,7 +488,7 @@ class RLMission(Mission):
 class NavBridge(object):
     """Bridge manager for neural drone navigation."""
 
-    def __init__(self, checkpoint_path, map_name="OitaKosen", wind_level=3.0):
+    def __init__(self, checkpoint_path, map_name="OitaKosen", wind_level=3.0, route=None, route_margin=None):
         from sb3_contrib import RecurrentPPO
         resolved = resolve_checkpoint("nav", checkpoint_path)
         print("[NavBridge] Loading checkpoint:", resolved)
@@ -462,6 +496,27 @@ class NavBridge(object):
         self.map_name = map_name
         self.heights = Heights(map_name)
         self.map_data = load_map(map_name)
+        # no-fly zones = the delivery sim's own (data/delivery_zones.json) / シムと同じ区域
+        self.nofly = nofly_zones(map_name, self.map_data)
+        # route goal for brains trained with --goal-route: delivery_sim --policy-nav-route or
+        # HIL_NAV_ROUTE=1; default off / --goal-route で学習した脳用。既定は無効
+        if route is None:
+            route = os.environ.get("HIL_NAV_ROUTE", "") not in ("", "0", "off", "false")
+        self.route = bool(route)
+        # route corner margin: the one the brain trained with (checkpoint JSON "route_margin", written
+        # by train.py --route-margin; none = 1 m, the old value), so CARLA sees the same corners;
+        # override: route_margin= (delivery_sim --policy-nav-route-margin) or HIL_NAV_ROUTE_MARGIN
+        # 経路の角の余白：学習時の値（チェックポイント JSON）を使う。上書きは引数か環境変数
+        self.route_margin = checkpoint_route_margin(resolved)
+        if route_margin is None and os.environ.get("HIL_NAV_ROUTE_MARGIN", ""):
+            route_margin = float(os.environ["HIL_NAV_ROUTE_MARGIN"])
+        if route_margin is not None:
+            if float(route_margin) != self.route_margin:
+                print("[NavBridge] route margin %.1f m overrides the training's %.1f m / 学習時と異なる余白"
+                      % (float(route_margin), self.route_margin))
+            self.route_margin = float(route_margin)
+        if self.route:
+            print("[NavBridge] route goal on, corner margin %.1f m / 迂回目標、角の余白" % self.route_margin)
         self.wind_level = wind_level
         self.rng = np.random.default_rng()
 
@@ -481,7 +536,10 @@ class NavBridge(object):
             hover_point=hover_point,
             drop_height=drop_height,
             rng=self.rng,
-            wind_level=self.wind_level
+            wind_level=self.wind_level,
+            nofly=self.nofly,
+            route=self.route,
+            route_margin=self.route_margin
         )
 
 
@@ -688,6 +746,10 @@ class DriveBridge(object):
             s_acc.append(s)
         if len(pts) >= 2 and s_acc[-1] >= 1.0:
             self._resample(pts, s_acc)
+        else:
+            # under 1 m: already there (never keep driving the previous route's points)
+            # 1 m 未満：到着済み（前の経路の点で走り続けない）
+            self.P, self.S, self.done = None, None, True
         self.marks, self.edges = [], []
 
     def _resample(self, pts, s_acc):
@@ -696,6 +758,11 @@ class DriveBridge(object):
         keep = np.concatenate([[True], np.diff(S0) > 0.05])
         raw, S0 = raw[keep], S0[keep]
         S = np.arange(0.0, S0[-1], 1.0)
+        if len(S) < 2:
+            # a route of 1 m or less (np.gradient needs two samples): already there, not a crash
+            # 1 m 以下の経路（np.gradient は 2 点必要）：到着済みとして扱う（落ちない）
+            self.P, self.S, self.done = None, None, True
+            return
         idx = np.clip(np.searchsorted(S0, S, side="right") - 1, 0, len(S0) - 1)
         x = np.interp(S, S0, raw[:, 0])
         y = np.interp(S, S0, raw[:, 1])

@@ -58,6 +58,10 @@ SCHEMA = [
     {"key": "policy_nav", "flag": "--policy-nav", "type": "choice", "default": "off",
      "choices": ["off", "latest"], "group": "delivery", "label": "Drone RL flight",
      "help": "fly delivery drones with the trained RecurrentPPO brain (off: rule-based)", "live": "live"},
+    {"key": "policy_porter", "flag": "--policy-porter", "type": "choice", "default": "off",
+     "choices": ["off", "latest"], "group": "delivery", "label": "Mini Pod RL (porter bots)",
+     "help": "drive the LMH-3 hubs' Mini Pods with the trained porter brain on the sidewalks (off: kerb-side paths)",
+     "live": "restart"},
     {"key": "policy_drive", "flag": "--policy-drive", "type": "choice", "default": "off",
      "choices": ["off", "latest"], "group": "delivery", "label": "Pod RL driving",
      "help": "drive LastMile pods with the trained SAC brain (off: BasicAgent)", "live": "live"},
@@ -69,18 +73,30 @@ SCHEMA = [
      "choices": ["0", "1", "2"], "group": "delivery", "label": "Paper 1 training seed",
      "help": "which trained network B1-B4 use (B4 runs on that seed's B2)", "live": "live"},
     # driving / 運転
-    {"key": "manual_control", "flag": "--no-manual-control", "type": "nbool", "default": True,
-     "group": "driving", "label": "Manual driving window",
-     "help": "your car with the wheel / keyboard view (off: no car of yours; the CARLA window is the "
-             "main view, Q / E follow the pods and drones)", "live": "restart"},
+    # what the player does (2026-11-24; replaces the old "manual_control" on/off, which
+    # clean() migrates): none = no car of yours (the CARLA window is the main view),
+    # driving = the driving window, delivery = play a LastMile pod + its drone
+    # (play_delivery.py), drone = a free-roam FPV drone (play_drone.py, 2026-11-24).
+    # to_argv turns it into --no-manual-control / --play-delivery / --play-drone.
+    # プレイモード（旧 manual_control を置き換え、clean() で移行）。drone = ドローン自由飛行
+    {"key": "play_mode", "flag": "--play-mode", "type": "choice", "default": "driving",
+     "choices": ["none", "driving", "delivery", "drone"], "group": "driving", "label": "Play mode",
+     "help": "none: no car of yours (the CARLA window is the main view, Q / E follow the pods and "
+             "drones); driving: your car with the wheel / keyboard; delivery: play a LastMile pod "
+             "and its drone with a gamepad or the keyboard; drone: fly a free-roam FPV drone "
+             "(ANGLE / ACRO 3D, first / third person)", "live": "restart"},
     {"key": "start_vehicle", "flag": "--start-vehicle", "type": "vehicle", "default": "vehicle.mazda.rx7",
      "group": "driving", "label": "Your car", "help": "the car you start in (Backspace cycles in game)",
      "live": "live"},
     {"key": "ffb", "flag": "--ffb", "type": "bool", "default": True, "group": "driving",
      "label": "Force feedback", "help": "G923 wheel force feedback", "live": "live"},
-    {"key": "keyboard", "flag": "--keyboard", "type": "bool", "default": False, "group": "driving",
-     "label": "Keyboard driving", "help": "W/A/S/D instead of the wheel (automatic without a wheel)",
-     "live": "restart"},
+    # driving input (2026-11-30; replaces the old "keyboard" bool, migrated in clean())
+    # 運転の入力（旧 keyboard を置き換え、clean() で移行）
+    {"key": "drive_input", "flag": "--drive-input", "type": "choice", "default": "auto",
+     "choices": ["auto", "wheel", "gamepad", "keyboard"], "group": "driving", "label": "Driving input",
+     "help": "auto: the G923 wheel, else a gamepad, else the keyboard; wheel / gamepad: that device "
+             "even when the other is plugged in (keyboard if it is missing); keyboard: W/A/S/D only. "
+             "The keyboard always works too", "live": "restart"},
     {"key": "autopilot", "flag": "--autopilot", "type": "bool", "default": False, "group": "driving",
      "label": "Start on autopilot", "help": "your car drives itself until you press P", "live": "restart"},
     # environment / 環境
@@ -98,6 +114,11 @@ SCHEMA = [
      "help": "resolution of your view", "live": "restart"},
     {"key": "fov", "flag": "--fov", "type": "float", "default": 100.0, "min": 60, "max": 130,
      "group": "display", "label": "Field of view", "help": "degrees", "live": "restart"},
+    {"key": "carla_window", "flag": "--offscreen", "type": "nbool", "default": True, "group": "display",
+     "label": "CARLA window",
+     "help": "the CarlaUE4 window (off: CARLA renders off-screen, -RenderOffScreen; your driving / "
+             "delivery / drone window and the sensor views still work, less GPU; with Play mode "
+             "\"none\" there is then nothing to watch except the dashboard)", "live": "restart"},
     {"key": "screens", "flag": "--screens", "type": "choice", "default": "single",
      "choices": ["single", "triple"], "group": "display", "label": "Screens",
      "help": "triple: your view across 3 side-by-side monitors (5760×1080)", "live": "restart"},
@@ -140,10 +161,27 @@ def defaults():
     return {o["key"]: o["default"] for o in SCHEMA}
 
 
+PLAY_ARGV = {"none": ["--no-manual-control"], "driving": [],
+             "delivery": ["--no-manual-control", "--play-delivery"],
+             "drone": ["--no-manual-control", "--play-drone"]}
+
+
 def clean(opts):
-    """Known keys only, each coerced to its type and range. / 型と範囲を整える。"""
+    """Known keys only, each coerced to its type and range. An old saved
+    ``manual_control`` (bool) becomes ``play_mode`` (True: driving, False:
+    none) unless ``play_mode`` is given. / 型と範囲を整える（旧 manual_control を移行）。"""
     out = defaults()
-    for k, v in (opts or {}).items():
+    opts = dict(opts or {})
+    if "manual_control" in opts and opts.get("play_mode") is None:
+        mc = opts["manual_control"]
+        on = mc.lower() in ("1", "true", "yes", "on") if isinstance(mc, str) else bool(mc)
+        opts["play_mode"] = "driving" if on else "none"
+    # old saved "keyboard" (bool) -> drive_input / 旧 keyboard を drive_input へ
+    if "keyboard" in opts and opts.get("drive_input") is None:
+        kb = opts["keyboard"]
+        on = kb.lower() in ("1", "true", "yes", "on") if isinstance(kb, str) else bool(kb)
+        opts["drive_input"] = "keyboard" if on else "auto"
+    for k, v in opts.items():
         o = BY_KEY.get(k)
         if o is None or v is None:
             continue
@@ -172,7 +210,9 @@ def to_argv(opts):
     o, argv = clean(opts), []
     for s in SCHEMA:
         v, t = o[s["key"]], s["type"]
-        if t == "bool":
+        if s["key"] == "play_mode":
+            argv += PLAY_ARGV[v]
+        elif t == "bool":
             if v:
                 argv.append(s["flag"])
         elif t == "nbool":
@@ -180,10 +220,17 @@ def to_argv(opts):
                 argv.append(s["flag"])
         elif t in ("str", "map", "vehicle") and v == "":
             continue
-        elif s["key"] in ("policy_nav", "policy_drive", "paper1_recovery") and v == "off":
+        elif s["key"] in ("policy_nav", "policy_drive", "policy_porter", "paper1_recovery") and v == "off":
+            continue
+        elif s["key"] == "drive_input" and v == "auto":
             continue
         elif s["key"] == "paper1_seed" and o.get("paper1_recovery", "off") == "off":
             continue
+        elif t == "str" and str(v).startswith("-"):
+            # "--delivery-args --policy-nav-route" / "--carla-args -quality-level=Low": argparse
+            # reads a value starting with "-" as an option -> pass it as --flag=value.
+            # "-" で始まる値は --flag=value で渡す（argparse が別オプションと解釈するため）。
+            argv.append("%s=%s" % (s["flag"], v))
         else:
             argv += [s["flag"], str(v)]
     return argv
@@ -254,6 +301,30 @@ def self_test():
     an = to_argv(cn)
     assert "--policy-nav" in an and an[an.index("--policy-nav") + 1] == "latest"
     assert "--policy-drive" in an and an[an.index("--policy-drive") + 1] == "latest"
+    # play mode / プレイモード
+    assert d["play_mode"] == "driving" and "--no-manual-control" not in a and "--play-delivery" not in a
+    assert "--play-mode" not in a
+    an = to_argv({"play_mode": "none"})
+    assert "--no-manual-control" in an and "--play-delivery" not in an
+    ad = to_argv({"play_mode": "delivery"})
+    assert "--no-manual-control" in ad and "--play-delivery" in ad and "--play-mode" not in ad
+    assert clean({"manual_control": False})["play_mode"] == "none"
+    assert clean({"manual_control": True})["play_mode"] == "driving"
+    assert clean({"manual_control": "false"})["play_mode"] == "none"
+    assert clean({"manual_control": False, "play_mode": "delivery"})["play_mode"] == "delivery"
+    assert clean({"play_mode": "flying"})["play_mode"] == "driving"
+    adr = to_argv({"play_mode": "drone"})
+    assert "--no-manual-control" in adr and "--play-drone" in adr and "--play-delivery" not in adr
+    assert "manual_control" not in clean({"manual_control": False})
+    # driving input / 運転の入力
+    assert d["drive_input"] == "auto" and "--drive-input" not in a
+    ag = to_argv({"drive_input": "gamepad"})
+    assert ag[ag.index("--drive-input") + 1] == "gamepad"
+    assert clean({"keyboard": True})["drive_input"] == "keyboard"
+    assert clean({"keyboard": "false"})["drive_input"] == "auto"
+    assert clean({"keyboard": True, "drive_input": "wheel"})["drive_input"] == "wheel"
+    assert "keyboard" not in clean({"keyboard": True})
+    assert clean({"drive_input": "joystick"})["drive_input"] == "auto"
     print("launch_options self-test OK")
 
 

@@ -30,11 +30,14 @@ A map of the important files, by topic. Paths are relative to
 | `map_switch.py` | the F5 map change, done by the pipeline |
 | `windows_control.py` | dashboard Windows card: open / close sensor viewer and drone cams |
 | `dashboard.py` | Flask backend on :5000: every JSON route, serves `web/dist` |
+| `data_reports.py` | read-only reports for the data tabs, rebuilt when a file changes (no CARLA, no Flask): delivery runs from `data/delivery/<stamp>/` (summary.json or events.csv; auto / manual delivery / Paper 1 CARLA arm) for `/delivery/sessions` (Statistics > Delivery runs), the checkpoint `latest` resolves to + archived folders + last run + `research/baselines.csv` row for `/rl/state` `info`, the nav check history for `/rl/nav/evals` (AI training > Drone navigation); `tests/test_data_reports.py` / データ系タブのレポート |
 | `keybinds.py` | keyboard and wheel bindings (`keybinds.json` is made on first use) |
 | `carla_ffb.py`, `ffb_settings.py` | force feedback; tuning in `ffb_tuning.json`, `ffb_presets.json` |
 | `vehicle_tuning.py` | vehicle performance and drivetrains (`vehicle_tuning.json`) |
 | `traction_fx.py` | skid marks |
 | `road_overlay.py` | road logic overlay (O key, Drive tab card "Road logic overlay"): the OpenDRIVE map the AI uses drawn around the hero and around the CarlaUE4 window's camera with dim debug lines: road edges, direction, junctions, lane types, rules (signs, lights + stop bars, lane limits), lane change, ids, raw OSM ways; `data/road_overlay.json`, `tests/test_road_overlay.py`, live `maps/road_overlay_live.py` (map guide ch. 37) |
+| `world_keys.py` | keys that act on the world, from every window, not only the driving window: O road overlay, C / Shift+C weather (`weather_cycle.json` "force"), F5 / Shift+F5 map (pipeline request), pod / drone camera (keybinds.json keys); used by `play_delivery.py`, `play_drone.py`, `sensor_viewer.py`, `drone_window.py`, `minipod_window.py`; `tests/test_world_keys.py` / どの窓からでも使える世界のキー |
+| `ue_keys.py` | the same keys in the CarlaUE4 window (Unreal gives no client its keyboard): grabs them on that window through X11 (ctypes, nothing to install), never W A S D Q E (the free camera); started by `run_pipeline.py` unless `--no-ue-keys` / `--offscreen`; message drawn in the CarlaUE4 window / CarlaUE4 窓のキー補助 |
 | `sensor_viewer.py`, `drone_viewer.py` | optional viewer windows |
 | `seasons.py`, `season.json` | tree seasons and wind |
 | `weather_cycle.py` | day/night cycle (24 h in 5 min), dynamic weather, street lamps on/off; rain grounds the drones (`weather_cycle.json`, dashboard card "Day & weather") |
@@ -65,12 +68,17 @@ A map of the important files, by topic. Paths are relative to
 | `delivery/backends.py` | drones in CARLA (`DroneUnit`), sensor probe thread, `RayWorker` (collision rays off the main loop) |
 | `delivery/rl_bridge.py` | trained brains in CARLA: `RLNavFlight`, `DriveBridge`, `FleetRecoveryBridge` (`docs/RL_CARLA_BRIDGE.md`) |
 | `delivery/feasibility_engine.py`, `delivery/compact_simulator.py`, `delivery/reservations.py`, `delivery/ledger.py`, `rl_delivery/ramppo.py` | Antigravity's FA-RAMPPO recovery planner (hard-coded rules; benchmark not valid: `docs/archive/antigravity_2026-11/README.md`) |
+| `rl_delivery/porter_map.py`, `rl_delivery/env_porter.py` | porter bots (the LMH-3 hub's Mini Delivery Pods) as pure RL on the sidewalks: the map (surface classes, crossings + signals, doors, lobbies, hub spots, walking-cost distances; maps/.venv) and the practice world (door / lobby / return tasks, pedestrians, rule baseline); `train.py --brain porter`; `tests/test_env_porter.py`; docs/RL_DELIVERY.md section 14 / ポーターの地図と練習世界 |
+| `rl_delivery/paper2_report.py`, `web/src/views/paper2/`, `web/paper2.html` | Paper 2 results page `/paper2` (preliminary: porter brain vs rule; learning curve, evaluations by trip length, data sheet `rl_delivery/research/paper2/paper2_results.csv`, training checks) / Paper 2 結果ページ（暫定） |
 | `triple_screen.py` | the driving window across three monitors (monitor detection, cameras, fullscreen span) |
 | `recovery.py` | stuck NPC cars / pods / the hero reverse out of a wedge; still walkers get a new route |
 | `hero_autopilot.py` | the smooth autopilot behind P in the driving window (lane limits, bends, lights, pedals) |
 | `delivery/zones.py` | pod delivery zones, no-fly zones and the drone detours (`data/delivery_zones.json`) |
 | `delivery/drone_sensors.py` | each drone's sensor suite for the dashboard's Drones page (GNSS/RTK, IMU, baro, lidar, flow, obstacle, wind, battery, motors, winch, link, Remote ID, parachute; sources in the docstring), camera specs, the damage model (which parts a crash / failure breaks); no CARLA |
 | `drone_window.py` | Drones page "Open CARLA view": a CARLA window for one drone (chase camera following the drone body, orbit, onboard camera strip, HUD with damage warnings); never leaks a sensor |
+| `play_delivery.py` | playable delivery: the player's window (play mode "delivery"): gamepad / keyboard -> UDP input packets for `delivery_sim.py --player-pod`, chase / FPV camera, HUD with the projected guide ribbon, target icons, edge arrow, prompts; `--selftest` renders the HUD to `_out/` / 配送プレイの窓 |
+| `play_drone.py` | free-roam drone (play mode "drone"): an FPV quad flown with the gamepad / keyboard; own physics (`FlightSim`: mass, thrust, drag, wind, 4S battery, cast_ray crash / landing), ANGLE (DJI-like) and ACRO 3D (Betaflight rates, centred stick = 0 thrust) modes on LB, first person (Betaflight-style OSD, analogue look) / third person (chase) on RB; passive client, owns only its body + camera (`hil_fpvdrone`); `--selftest` renders the OSD to `_out/` / ドローン自由飛行の窓 |
+| `drone_rates.py` | the free-roam drone's rates: schema, limits, presets (Beginner, Betaflight default, Freestyle, Racing, Cinematic, Snappy), Betaflight rate maths, `drone_rates.json` (gitignored) read / write / mtime watcher; used by `play_drone.py` (live, ~1x/s) and `dashboard.py` `/api/drone_rates` (Settings > Drone rates, `web/src/views/settings/drone.tsx`); `tests/test_drone_rates.py` / ドローンのレート設定 |
 | `drone_windows.py` | starts / focuses / replaces / closes the per-drone `drone_window.py` processes for `dashboard.py` (`/drones/window`), pid files in `data/drone_windows/`; no CARLA |
 | `delivery/assets/make_drone_web.py` | splits `LastMilePod_Drone.glb` into named parts (arm/motor/ESC/rotor 1..4, shell, battery, winch, ...) -> `web/src/views/drones/three/lmp_drone_parts.glb` |
 | `delivery/assets/make_drone_svg.py` | the part classification `make_drone_web.py` uses (it can still write the old line drawing; the page no longer uses it) |
@@ -85,6 +93,8 @@ A map of the important files, by topic. Paths are relative to
 | `minipod_windows.py` | starts / focuses / replaces / closes the per-pod `minipod_window.py` processes for `dashboard.py` (`/minipods/window`), pid files in `data/minipod_windows/`; no CARLA |
 | `web/src/views/minipods/` | the Mini Pods page: pod tabs, overview, component close-ups, hub card, damage report, 3D pod (`three/`, the real `lmh_minipod.glb`, lazy chunk), drive data, mini map, sensor cards from the self-describing sensor dict |
 | `web/public/models/lmh_minipod.glb` | the Mini Pod model the page loads (copied from `~/Downloads/LastMileHub_FBX_Maya_Unreal/LastMileHub_MiniPod.glb`; node names `MiniPod_P1_Wheel1..6`, `_Lid`, `_Shutter`, `_FlagMast`, `_Flag`), served by `dashboard.py` at `/models/` |
+| `tests/test_play_delivery.py` | play window: input mapping (dead zones, triggers, counters), projection vs carla.Transform, edge arrow, prompts, HUD self-test, `play_mode` <-> argv + migration, delivery keybind scope, `run_pipeline --play-delivery` (faked) |
+| `tests/test_play_drone.py` | free-roam drone: rate curves, 3D throttle, ANGLE levelling / altitude hold / braking, physics stability (hover, NaN, huge dt), crash / landing on fake rays, rotations vs carla.Transform, OSD horizon, battery, toggles, OSD self-test, the window on a fake world, `play_mode` drone <-> argv, launcher reload, drone keybind scope, `run_pipeline --play-drone` (faked) |
 | `tests/test_drone_window.py` | window processes (open / focus / replace / close), camera following / re-attach / pod / crash (fake world), `/drones/window` |
 
 ## Maps (carla-map-generator skill)

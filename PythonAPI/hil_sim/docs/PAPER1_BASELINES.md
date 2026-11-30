@@ -747,6 +747,17 @@ Parameters of the older compact model (Antigravity's code, used by its B4/B5):
 These are placeholders, not calibrated values; calibrate against the delivery
 sim (`delivery_sim.py`, `delivery/station.py` battery model) before the study.
 
+**Known difference: no-fly zone (found 2026-11-24, left on purpose).** The fleet practice world
+(`env_fleet.py`) reads OitaKosen's no-fly zones from `rl_delivery/maps/OitaKosen.json`. That copy is
+older than `data/delivery_zones.json`, which the CARLA delivery sim uses: the big zone's south edge
+is y −178 instead of −214.1 (about 36 m smaller). Every B0–B5 result in this file (all seeds, v1 and
+v2) was produced with the older zone, so it is kept unchanged to keep the tables comparable; the
+CARLA A/B runs (section 3c) use the correct zone. The flight brain (env_nav, 2026-11-24) already reads
+`data/delivery_zones.json`. Switch the fleet world only together with a full re-run of all methods,
+and state it in the paper (a limitation / version note).
+既知の差：飛行禁止区域。練習世界（env_fleet）の区域は CARLA より約 36 m 小さい古い版。B0–B5 の全結果は
+この版で得たため比較性を保つために据え置き（CARLA 試験は正しい区域）。変更する場合は全手法を再実行。
+
 ---
 
 ## 7. Work still to do, in order / 残りの作業

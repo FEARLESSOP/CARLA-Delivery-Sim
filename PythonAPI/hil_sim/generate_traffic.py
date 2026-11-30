@@ -318,6 +318,25 @@ def write_heartbeat(frame, master):
         pass
 
 
+def setup_heartbeat(limit_s=600.0, every_s=2.0):
+    """Keep the heartbeat fresh while the traffic is being set up (no ticks yet: cars,
+    parked cars, buses, walkers can take minutes on a big map) so the pipeline's freeze
+    watchdog does not restart this script mid-spawn. Gives up after ``limit_s`` so a
+    setup that really hangs is still caught. Returns the stop event.
+    準備中（まだティックしない）も心拍を更新し、生成途中での再起動を防ぐ（最長 limit_s 秒）。
+    """
+    import threading
+    stop = threading.Event()
+
+    def run():
+        t0 = time.time()
+        while not stop.wait(every_s) and time.time() - t0 < limit_s:
+            write_heartbeat(-1, False)
+    write_heartbeat(-1, False)
+    threading.Thread(target=run, daemon=True, name="setup_heartbeat").start()
+    return stop
+
+
 def install_shutdown_handlers():
     """Make SIGTERM/SIGINT unwind through main()'s cleanup.
 
@@ -601,6 +620,7 @@ def main():
     all_id = []
     client = carla.Client(args.host, args.port)
     client.set_timeout(10.0)
+    setup_hb = setup_heartbeat()     # until the tick loop starts / ティック開始まで
     synchronous_master = False
     rule_keeper = None
     ped_signals = None
@@ -901,6 +921,15 @@ def main():
                 logging.error(results[i].error)
             else:
                 walkers_list[i]["con"] = results[i].actor_id
+        # A walker whose controller failed to spawn would raise a KeyError below
+        # and kill the tick master: remove its body (it could never walk) and
+        # keep the speeds aligned. / コントローラ生成に失敗した歩行者は削除する
+        # （以下の KeyError でティックマスタが落ちないように）。
+        lone = {i for i in range(len(walkers_list)) if "con" not in walkers_list[i]}
+        if lone:
+            client.apply_batch_sync([carla.command.DestroyActor(walkers_list[i]["id"]) for i in lone], False)
+            walker_speed = [s for i, s in enumerate(walker_speed) if i not in lone]
+            walkers_list = [w for w in walkers_list if "con" in w]
         # 4. we put together the walkers and controllers id to get the objects from their id
         # 4. 歩行者とコントローラのIDをまとめ、IDからオブジェクトを取得できるようにする
         for i in range(len(walkers_list)):
@@ -946,6 +975,8 @@ def main():
 
         # Example of how to use Traffic Manager parameters / Traffic Manager パラメータの使用例
         traffic_manager.global_percentage_speed_difference(30.0)
+
+        setup_hb.set()               # the tick loop writes the heartbeat from here / 以降はループが書く
 
         # Real-time pacing / 実時間ペーシング
         #
@@ -1155,8 +1186,13 @@ def main():
             ped_signals.release_all()
         # stop walker controllers (list is [controller, actor, controller, actor ...])
         # 歩行者コントローラを停止（リストは [コントローラ, アクター, ...] の順）
+        # one walker already gone (or the server) must not skip destroying the
+        # rest / 1 体の停止失敗で残りの破棄を飛ばさない
         for i in range(0, len(all_id), 2):
-            all_actors[i].stop()
+            try:
+                all_actors[i].stop()
+            except (RuntimeError, NameError, IndexError):
+                pass
 
         print('\ndestroying %d walkers' % len(walkers_list))
         destroy_chunked(client, all_id, args.spawn_chunk, args.spawn_pause)

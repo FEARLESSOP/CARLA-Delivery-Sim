@@ -65,6 +65,7 @@ import configparser
 import math
 import os
 import random
+import signal
 import subprocess
 import sys
 import glob
@@ -808,6 +809,16 @@ def main():
     if not args.child:
         supervise()
         return
+
+    # The pipeline stops us with SIGTERM: unwind like Ctrl+C, so the collision
+    # sensor on the hero is destroyed and the wheel gets its auto-centring back
+    # (the default SIGTERM skipped both: a leaked sensor and a limp wheel).
+    # パイプラインの SIGTERM でも Ctrl+C と同じく後始末する（衝突センサーの破棄、
+    # ハンドルのオートセンタリング復帰）。
+    def _on_term(_sig, _frame):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _on_term)
 
     client = carla.Client(args.host, args.port)
     client.set_timeout(10.0)

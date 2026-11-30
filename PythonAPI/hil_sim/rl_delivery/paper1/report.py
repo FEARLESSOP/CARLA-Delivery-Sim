@@ -15,6 +15,7 @@ import glob
 import json
 import math
 import os
+import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RES = os.path.join(os.path.dirname(HERE), "research", "paper1")
@@ -96,6 +97,65 @@ def _ci(d):
     sd = math.sqrt(sum((x - mu) ** 2 for x in d) / (n - 1))
     h = T975.get(n - 1, 1.96) * sd / math.sqrt(n)
     return {"diff": mu, "lo": mu - h, "hi": mu + h, "sig": abs(mu) > h, "n": n}
+
+
+def _t_two_sided(t, df):
+    """Two-sided p of Student's t for an integer df (exact finite series, no scipy).
+    t 分布の両側 p 値（整数自由度の有限級数）"""
+    if df < 1:
+        return None
+    th = math.atan(abs(t) / math.sqrt(df))
+    c2, s = math.cos(th) ** 2, math.sin(th)
+    if df % 2:                                   # odd / 奇数
+        term, acc = 1.0, 1.0 if df > 1 else 0.0
+        for k in range(1, (df - 1) // 2):
+            term *= c2 * (2 * k) / (2 * k + 1)
+            acc += term
+        a = 2.0 / math.pi * (th + (s * math.cos(th) * acc if df > 1 else 0.0))
+    else:                                        # even / 偶数
+        term, acc = 1.0, 1.0
+        for k in range(1, df // 2):
+            term *= c2 * (2 * k - 1) / (2 * k)
+            acc += term
+        a = s * acc
+    return max(0.0, min(1.0, 1.0 - a))
+
+
+CARLA_METRICS = ["delivered_per_h", "drone_per_h", "mean_wait_s", "ready_mean_s", "crashes", "failed"]
+
+
+def _carla_combined(carla):
+    """Paired B4 - rule over the CARLA days with the revised B4 and typical battery (one file per seed,
+    the newest), t-test with n - 1 df. / 改訂 B4・一般的電池の CARLA 試験を日ごとに対にした差と t 検定"""
+    by_seed = {}
+    for c in carla:
+        if c["hardware"] != "typical" or c["b4"] != "B4" or c.get("seed") is None:
+            continue
+        runs = c["runs"]
+        rule = next((runs[k] for k in runs if k != "B4"), None)
+        if "B4" in runs and rule:
+            by_seed[c["seed"]] = (c, runs["B4"], rule)      # files sorted by name: newest wins / 新しい方
+    seeds = sorted(by_seed)
+    rows = []
+    for met in CARLA_METRICS:
+        d = []
+        for sd in seeds:
+            a, b = _num(by_seed[sd][1].get(met)), _num(by_seed[sd][2].get(met))
+            d.append(None if a is None or b is None else a - b)
+        v = [x for x in d if x is not None]
+        n = len(v)
+        row = {"metric": met, "per_seed": d, "mean": sum(v) / n if n else None, "p": None, "lo": None, "hi": None}
+        if n >= 2:
+            mu = row["mean"]
+            sdv = math.sqrt(sum((x - mu) ** 2 for x in v) / (n - 1))
+            if sdv > 0:
+                row["p"] = _t_two_sided(mu / (sdv / math.sqrt(n)), n - 1)
+            tq = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262}.get(n - 1, 2.0)
+            row["lo"], row["hi"] = mu - tq * sdv / math.sqrt(n), mu + tq * sdv / math.sqrt(n)
+        rows.append(row)
+    return {"n": len(seeds), "seeds": seeds, "files": [by_seed[sd][0]["file"] for sd in seeds],
+            "sim_minutes": [[_num(by_seed[sd][1].get("sim_minutes")), _num(by_seed[sd][2].get("sim_minutes"))] for sd in seeds],
+            "rows": rows}
 
 
 def _signature():
@@ -180,12 +240,19 @@ def build():
         d = _json(os.path.basename(path)) or {}
         st = d.get("settings", {})
         name = os.path.basename(path)
-        carla.append({"file": name, "hardware": st.get("hardware", "carla"),
+        seed = st.get("seed")
+        if seed is None:
+            m = re.search(r"--seed (\d+)", str(st.get("extra", "")))
+            seed = int(m.group(1)) if m else None
+        dm = re.search(r"_(\d{8})_(\d{4})", name)
+        carla.append({"file": name, "hardware": st.get("hardware", "carla"), "seed": seed,
+                      "date": "%s-%s-%s %s:%s" % (dm.group(1)[:4], dm.group(1)[4:6], dm.group(1)[6:], dm.group(2)[:2],
+                                                  dm.group(2)[2:]) if dm else None,
                       "b4": "B4conf" if "20261117" in name else "B4", "minutes": st.get("minutes"),
                       "runs": {m: {k: v for k, v in r.items() if k != "kpi"} for m, r in (d.get("runs") or {}).items()}})
     data = {"scenarios": SCEN, "results": results, "diffs": diffs, "training": training, "checks": checks,
             "tuning": _json("tuning_rollouts_v2.json"), "tuning2": _json("tuning_b4_revised_v2.json"),
-            "carla": carla, "diagnosis": _json("carla_diagnosis_20261118.json"),
+            "carla": carla, "carla_combined": _carla_combined(carla), "diagnosis": _json("carla_diagnosis_20261118.json"),
             "causes": _json("crash_causes_B0_v2.json"),
             "missing": missing, "files": len(sig), "updated": max((m for _n, m in sig), default=0.0)}
     _cache["sig"], _cache["data"] = sig, data

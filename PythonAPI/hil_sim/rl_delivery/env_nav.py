@@ -10,7 +10,8 @@ it is a crash; entering a no-fly zone ends the flight too. The wind
 
 What the brain senses (like a real delivery drone):
 - noisy GPS/IMU: velocity, acceleration, attitude, battery;
-- the drop as a vector from itself; height above ground and above whatever
+- the drop as a vector from itself (goal_route, opt-in: towards the next corner of the
+  shortest legal path round the no-fly zones, with that path's length); height above ground and above whatever
   is right below it (downward rangefinder);
 - 16 range readings around it at its own height, out to 40 m (a small
   LiDAR ring), and 8 readings 5 m lower (what it would descend onto);
@@ -50,7 +51,18 @@ class Heights(object):
         self.ground, self.top = h["ground"], h["top"]
         self.nx, self.ny = self.top.shape
 
+    _SCALAR = (float, int, np.floating, np.integer)
+
     def idx(self, x, y):
+        # scalar fast path (the per-step queries): the same arithmetic in the same dtype, then
+        # the same truncation and clamp as the array path; huge / NaN values take the array path
+        # (astype(int) and int() differ there), so results are bit-identical (2026-11-27)
+        # スカラー高速経路（毎ステップの問い合わせ）：同じ演算・同じ型・同じ切り捨てとクランプ。
+        # 巨大値・NaN は配列経路へ（結果は完全に同一）
+        if isinstance(x, self._SCALAR) and isinstance(y, self._SCALAR):
+            fx, fy = (x - self.x0) / self.c, (y - self.y0) / self.c
+            if -9e18 < fx < 9e18 and -9e18 < fy < 9e18:
+                return min(max(int(fx), 0), self.nx - 1), min(max(int(fy), 0), self.ny - 1)
         ix = np.clip(((np.asarray(x) - self.x0) / self.c).astype(int), 0, self.nx - 1)
         iy = np.clip(((np.asarray(y) - self.y0) / self.c).astype(int), 0, self.ny - 1)
         return ix, iy
@@ -67,61 +79,104 @@ def rot(yaw, v):
     return np.array([c * v[0] + s * v[1], -s * v[0] + c * v[1], v[2]])
 
 
-class NavEnv(gym.Env):
-    metadata = {"render_modes": []}
+def nofly_zones(map_name, m=None):
+    """The map's no-fly zones from data/delivery_zones.json, the file the CARLA delivery sim
+    reads (delivery.zones.load, dashboard City Map), so practice and CARLA flights use the same
+    airspace; the copy in maps/<Map>.json (prepare_map) is only the fallback (it was stale:
+    OitaKosen's big zone ended at y -178 there, -214.1 in the sim, 2026-11-24).
+    飛行禁止区域は CARLA 配送シムと同じ data/delivery_zones.json から読む（maps/<Map>.json の
+    写しは古かったので予備のみ）。"""
+    try:
+        from delivery import zones as zonelib
+        nf = zonelib.Zones(zonelib.load(map_name)).nofly
+        if nf:
+            return [dict(r) for r in nf]
+    except Exception:                  # noqa: BLE001  (no hil_sim on the path: use the copy)
+        pass
+    return list(((m or {}).get("zones") or {}).get("nofly") or [])
 
-    def __init__(self, map_name="OitaKosen", wind_level=0.0, seed=None):
-        self.m = load_map(map_name)
-        self.H = Heights(map_name)
-        self.grid = BuildingGrid(self.m["buildings"], self.m["bounds"])
-        self.nofly = self.m["zones"]["nofly"]
-        self.zones = self.m["zones"]["pods"]
-        self.wind_level = wind_level
-        self.rng = np.random.default_rng(seed)
-        ang = np.arange(RAYS) * 2 * math.pi / RAYS
-        self.ray_dirs = np.stack([np.cos(ang), np.sin(ang)], 1)
-        self.ray_d = np.linspace(2.0, RANGE, 20)
-        ang8 = np.arange(NOFLY_DIRS) * 2 * math.pi / NOFLY_DIRS
-        self.nf_dirs = np.stack([np.cos(ang8), np.sin(ang8)], 1)
-        n_obs = 3 + 3 + 3 + 2 + 2 + 3 + RAYS + 8 + NOFLY_DIRS + 4 + 1 + 1
-        self.observation_space = gym.spaces.Box(-10.0, 10.0, (n_obs,), np.float32)
-        self.action_space = gym.spaces.Box(-1.0, 1.0, (4,), np.float32)
-        self.drops = [b for b in self.m["buildings"] if b["deliverable"]]
-        self.log = None
 
-    # -- world queries / 世界の問い合わせ
-    def _in_nofly(self, p, grow=0.0):
+def open_sky(H, p, r):
+    """Training's open-sky rule: nothing above 1.5 m within r metres of p (2 m samples of the
+    height map). / 学習の上空確認：p から r m 以内に高さ 1.5 m を超えるものが無い"""
+    xs = np.arange(-r, r + 0.1, 2.0)
+    X, Y = np.meshgrid(p[0] + xs, p[1] + xs)
+    return bool((H.top_at(X, Y) - H.ground_at(X, Y) < 1.5).all())
+
+
+DROP_OPEN_R = 2.0         # training's drops: open sky within 2 m (_pick) / 投下点の上空確認半径
+
+
+def open_sky_drop(H, drop, toward, nofly=(), r=DROP_OPEN_R, rings=(1.5, 3.0, 4.5, 6.0, 7.5, 9.0)):
+    """A drop / hover point that obeys training's open-sky rule, for drops chosen elsewhere (the
+    CARLA trips): the drop itself if open; else the nearest open point on the way to ``toward``
+    (up to 12 m, 0.75 m steps, like the delivery sim's SkyCheck.hover_point), then on rings
+    round the drop. Returns ((x, y), metres moved), or (None, None) if nothing open nearby.
+    Never inside a no-fly zone. 学習と同じ上空確認を満たす投下点（満たさなければ toward 方向、
+    次に周囲の円上で最も近い開けた点）。区域内は選ばない。"""
+    dx, dy = toward[0] - drop[0], toward[1] - drop[1]
+    n = math.hypot(dx, dy)
+    cands = [(float(drop[0]), float(drop[1]))]
+    if n > 0.5:
+        cands += [(drop[0] + dx / n * 0.75 * k, drop[1] + dy / n * 0.75 * k)
+                  for k in range(1, int(min(n, 12.0) / 0.75) + 1)]
+    for rr in rings:
+        cands += [(drop[0] + rr * math.cos(math.radians(a)), drop[1] + rr * math.sin(math.radians(a)))
+                  for a in range(0, 360, 45)]
+    for x, y in cands:
+        inside = any(z["x0"] <= x <= z["x1"] and z["y0"] <= y <= z["y1"] for z in nofly)
+        if not inside and open_sky(H, (x, y), r):
+            return (float(x), float(y)), math.hypot(x - drop[0], y - drop[1])
+    return None, None
+
+
+class GeoRoute(object):
+    """Shortest legal horizontal path round the no-fly zones (visibility graph over corners
+    ``margin`` m outside each zone, default 1 m; sight lines tested against the zones 0.2 m
+    inside their edge). Information only: it gives the reward its distance (geo_progress) and
+    the brain its goal direction (goal_route); nothing here steers or vetoes. Used by env_nav
+    and the CARLA bridge (delivery/rl_bridge.py) so both see identical inputs; the margin is
+    stored in the checkpoint JSON (train.py --route-margin) so the bridge uses the same one.
+    Where two zones are closer than 2 x margin the offset across the gap is cut to half the gap
+    (never below MIN_MARGIN), so corners stay outside every zone and the gap stays passable.
+    飛行禁止区域を回る最短の合法経路（可視グラフ）。角は区域から margin m 外（既定 1 m）。
+    情報のみで操縦はしない。学習と CARLA で共通（余白はチェックポイント JSON に保存）。
+    区域同士が 2×margin より近い所では、隙間方向の余白を隙間の半分に縮める（区域外・通行可能）。"""
+    MARGIN = 1.0      # default: corners 1 m outside each zone (the path hugs the true edge) / 既定の余白
+    MIN_MARGIN = 1.0  # a crowded corner is never moved closer than this / 縮めても最低この余白
+    SHRINK_STEP = 0.25
+    HYST = 5.0        # goal_route: switch to another way round only when it is 5 m shorter / 別ルートへは 5 m 短いときだけ
+
+    def __init__(self, nofly, margin=None):
+        self.nofly = nofly
+        self._margin = float(self.MARGIN if margin is None else margin)
+        if self._margin <= 0.0:
+            raise ValueError("route margin must be > 0 / 余白は正の値")
+        self.reset()
+
+    @property
+    def margin(self):
+        return self._margin
+
+    @margin.setter
+    def margin(self, m):
+        m = float(self.MARGIN if m is None else m)
+        if m <= 0.0:
+            raise ValueError("route margin must be > 0 / 余白は正の値")
+        if m != self._margin:
+            self._margin = m
+            self.reset()
+
+    def reset(self):
+        self._geo = None
+        self.corner = None        # goal_route: current first waypoint (node index, -1 = the goal) / 現在の経由点
+
+    def in_nofly(self, p, grow=0.0):
         return any(r["x0"] - grow <= p[0] <= r["x1"] + grow and r["y0"] - grow <= p[1] <= r["y1"] + grow
                    for r in self.nofly)
 
-    def _zone_of(self, p):
-        for k, r in self.zones.items():
-            if r["x0"] <= p[0] <= r["x1"] and r["y0"] <= p[1] <= r["y1"]:
-                return k
-        return None
-
-    def _open_sky(self, p, r):
-        """Nothing above 1.5 m within r metres (no canopy overhead). / 上空が開いているか"""
-        xs = np.arange(-r, r + 0.1, 2.0)
-        X, Y = np.meshgrid(p[0] + xs, p[1] + xs)
-        return bool((self.H.top_at(X, Y) - self.H.ground_at(X, Y) < 1.5).all())
-
-    def _phi(self, d):
-        """Closeness score: rises as d falls, steeply near the drop. / 近さの得点"""
-        return -PROG_K * d + NEAR_BONUS * math.exp(-d / NEAR_SCALE)
-
-    def _ranges(self, p, dz=0.0):
-        """Free distance along each ray at height p.z + dz. / 各方向の空き距離"""
-        X = p[0] + self.ray_dirs[:, 0:1] * self.ray_d[None, :]
-        Y = p[1] + self.ray_dirs[:, 1:2] * self.ray_d[None, :]
-        hit = self.H.top_at(X, Y) > p[2] + dz
-        first = np.where(hit.any(1), hit.argmax(1), len(self.ray_d))
-        return np.where(first < len(self.ray_d), self.ray_d[np.minimum(first, len(self.ray_d) - 1)], RANGE)
-
-    # -- progress around no-fly zones (2026-11-18) / 飛行禁止区域を回る距離
-    GEO_MARGIN = 1.0      # corners 1 m outside each zone: the path hugs the true edge, so it never jumps
-
-    def _seg_hits_rect(self, a, b, r, grow):
+    @staticmethod
+    def seg_hits_rect(a, b, r, grow):
         """Liang-Barsky: does the segment a-b pass through rectangle r (grown)?"""
         x0, x1, y0, y1 = r["x0"] - grow, r["x1"] + grow, r["y0"] - grow, r["y1"] + grow
         dx, dy = b[0] - a[0], b[1] - a[1]
@@ -140,27 +195,72 @@ class NavEnv(gym.Env):
                 return False
         return t1 - t0 > 1e-9
 
-    def _clear_seg(self, a, b):
+    def clear_seg(self, a, b):
         # against the zones themselves (0.2 m inside their edge), not the 10 m corner margin: with
         # the margin a drone near a zone saw no corner and fell back to the straight line,
         # so the distance jumped by up to 60 m in one step (2026-11-19) / 区域そのものと判定
         # （余白で判定すると区域付近で直線に戻り、1 ステップで最大 60 m 跳んでいた）
-        return not any(self._seg_hits_rect(a, b, r, -0.2) for r in self.nofly)
+        return not any(self.seg_hits_rect(a, b, r, -0.2) for r in self.nofly)
 
-    def _geo_prepare(self, goal):
+    @staticmethod
+    def _clearance(p, r):
+        """Square (Chebyshev) clearance of p from rectangle r, the measure in_nofly(grow) uses
+        (> 0 outside). / 矩形からの距離（in_nofly の grow と同じ尺度）"""
+        return max(r["x0"] - p[0], p[0] - r["x1"], r["y0"] - p[1], p[1] - r["y1"])
+
+    def corners(self):
+        """The visibility graph's corner nodes as [((x, y), (gx, gy))]: each zone corner moved
+        ``margin`` m out along x and y. Where another zone faces that side closer than 2 x margin
+        (a gap between zones), the offset across the gap is cut to half the gap, so the corner sits
+        on the gap's centre line and a path can still turn through the gap; never below MIN_MARGIN
+        (or the margin itself if smaller). If the corner then lies closer to another zone than its
+        own offset (zones diagonally close), both offsets shrink (SHRINK_STEP) down to MIN_MARGIN;
+        a corner still on or inside another zone is dropped. Default 1 m = exactly the old rule.
+        角の一覧（各区域の角を x・y とも margin m 外へ）。他の区域が 2×margin より近くで向き合う側
+        （区域間の隙間）では、その方向の余白を隙間の半分にして隙間の中心線に置く（隙間を通る経路が
+        残る、MIN_MARGIN 未満にはしない）。斜めに近い区域があれば両方の余白を縮め、それでも区域上・
+        区域内なら捨てる。既定 1 m は従来と完全に同じ。"""
+        m = self._margin
+        lo = min(m, self.MIN_MARGIN)
+        out = []
+        for zi, r in enumerate(self.nofly):
+            others = [o for k, o in enumerate(self.nofly) if k != zi]
+            for (bx, sx), (by, sy) in (((r["x0"], -1), (r["y0"], -1)), ((r["x1"], 1), (r["y0"], -1)),
+                                       ((r["x0"], -1), (r["y1"], 1)), ((r["x1"], 1), (r["y1"], 1))):
+                gx = gy = m
+                for o in others:
+                    # o faces this corner's x side (beyond it, y ranges overlapping) / x 側で向き合う区域
+                    if o["y0"] <= r["y1"] + m and o["y1"] >= r["y0"] - m:
+                        gap = (o["x0"] - r["x1"]) if sx > 0 else (r["x0"] - o["x1"])
+                        if gap >= 0.0:
+                            gx = min(gx, gap / 2.0)
+                    if o["x0"] <= r["x1"] + m and o["x1"] >= r["x0"] - m:
+                        gap = (o["y0"] - r["y1"]) if sy > 0 else (r["y0"] - o["y1"])
+                        if gap >= 0.0:
+                            gy = min(gy, gap / 2.0)
+                gx, gy = max(gx, lo), max(gy, lo)
+                while True:
+                    c = (bx + sx * gx, by + sy * gy)
+                    if max(gx, gy) <= lo or all(self._clearance(c, o) >= min(gx, gy) for o in others):
+                        break
+                    gx, gy = max(lo, gx - self.SHRINK_STEP), max(lo, gy - self.SHRINK_STEP)
+                g = min(gx, gy)
+                # default 1 m: the old test (dropped only if 0.5 m inside another zone); a wider
+                # margin never keeps a corner on or inside a zone / 既定は従来どおり、広い余白では区域上の角を捨てる
+                if not self.in_nofly(c, g - 1.5 if m <= self.MARGIN else max(g - 1.5, 0.0)):
+                    out.append((c, (gx, gy)))
+        return out
+
+    def prepare(self, goal):
         """Shortest legal distances from the corners of the (grown) no-fly zones to
-        ``goal`` (Dijkstra on the visibility graph). / 角から目標までの最短距離"""
-        g = self.GEO_MARGIN
-        nodes = []
-        for r in self.nofly:
-            for x, y in ((r["x0"] - g, r["y0"] - g), (r["x1"] + g, r["y0"] - g),
-                         (r["x0"] - g, r["y1"] + g), (r["x1"] + g, r["y1"] + g)):
-                if not self._in_nofly((x, y), g - 1.5):
-                    nodes.append((x, y))
+        ``goal`` (Dijkstra on the visibility graph), and each corner's next hop
+        (-1 = straight to the goal). / 角から目標までの最短距離と次の経由点"""
+        nodes = [c for c, _g in self.corners()]
         gx = (float(goal[0]), float(goal[1]))
         dist = [float("inf")] * len(nodes)
+        nxt = [-1] * len(nodes)
         for i, n in enumerate(nodes):
-            if self._clear_seg(n, gx):
+            if self.clear_seg(n, gx):
                 dist[i] = math.dist(n, gx)
         done = [False] * len(nodes)
         for _ in range(len(nodes)):
@@ -169,30 +269,191 @@ class NavEnv(gym.Env):
                 break
             done[i] = True
             for j in range(len(nodes)):
-                if not done[j] and self._clear_seg(nodes[i], nodes[j]):
-                    dist[j] = min(dist[j], dist[i] + math.dist(nodes[i], nodes[j]))
-        self._geo = (gx, nodes, dist)
+                if not done[j] and self.clear_seg(nodes[i], nodes[j]):
+                    dj = dist[i] + math.dist(nodes[i], nodes[j])
+                    if dj < dist[j]:
+                        dist[j], nxt[j] = dj, i
+        self._geo = (gx, nodes, dist, nxt)       # node indices stay the same for the same zones / 角の番号は不変
 
+    def _ensure(self, goal):
+        gx = (float(goal[0]), float(goal[1]))
+        if self._geo is None or self._geo[0] != gx:
+            self.prepare(goal)
+        return gx
+
+    def length(self, goal, p):
+        """Horizontal length of the shortest legal path p -> goal (geo_progress). / 合法経路の水平長"""
+        gx = self._ensure(goal)
+        _g, nodes, dist, _n = self._geo
+        q = (float(p[0]), float(p[1]))
+        if self.clear_seg(q, gx):
+            return math.dist(q, gx)
+        h = min((math.dist(q, n) + dist[i] for i, n in enumerate(nodes)
+                 if dist[i] < float("inf") and self.clear_seg(q, n)), default=None)
+        if h is None:                       # no corner in sight: via the nearest one, never straight
+            h = min((math.dist(q, n) + dist[i] for i, n in enumerate(nodes) if dist[i] < float("inf")),
+                    default=math.dist(q, gx))
+        return h
+
+    def goal_vec(self, goal, p):
+        """goal_route (2026-11-24): the goal vector the brain sees, (goal - p, horizontal length).
+        Straight line legal: exactly goal - p (normal trips unchanged). Otherwise its horizontal
+        part points at the NEXT CORNER of the shortest legal path, with the legal path's length
+        (continuous: the corner advances as soon as the following one is in sight, and another
+        way round is taken only when it is HYST metres shorter, so GPS noise cannot flip it).
+        観測用の目標ベクトル：直線が合法ならそのまま、そうでなければ最短合法経路の次の角の方向に
+        経路長を掛けたもの（次の角が見えたら進め、別ルートは 5 m 以上短いときだけ）。"""
+        gp = np.asarray(goal, float) - np.asarray(p, float)
+        if not self.nofly:
+            return gp, float(np.linalg.norm(gp[:2]))
+        gx = self._ensure(goal)
+        _g, nodes, dist, nxt = self._geo
+        q = (float(p[0]), float(p[1]))
+        if self.clear_seg(q, gx):
+            self.corner = -1
+            return gp, float(np.linalg.norm(gp[:2]))
+        # a (GPS) position inside a zone is measured from the nearest point of its edge, so the
+        # input does not jump when the drone grazes an edge / 区域内の位置は最寄りの辺から測る
+        q_in, q = q, self._edge_point(q)
+        extra = math.dist(q_in, q)
+        cand = {i: extra + math.dist(q, n) + dist[i] for i, n in enumerate(nodes)
+                if dist[i] < float("inf") and self.clear_seg(q, n)}
+        if not cand:                        # no corner in sight: via the nearest one (as length()) / 最寄りの角へ
+            cand = {i: extra + math.dist(q, n) + dist[i] for i, n in enumerate(nodes) if dist[i] < float("inf")}
+        if not cand:                        # no legal path at all: straight / 合法経路なし
+            return gp, float(np.linalg.norm(gp[:2]))
+        best = min(cand, key=cand.get)
+        cur = self.corner
+        if cur is not None and cur >= 0 and cur != best and cur in cand:
+            chain, k = set(), cur
+            while k >= 0 and k not in chain:
+                chain.add(k)
+                k = nxt[k]
+            if best not in chain and cand[cur] <= cand[best] + self.HYST:
+                best = cur                  # same way round: keep it / 同じ回り方を保つ
+        self.corner = best
+        h = cand[best]
+        tx, ty = self._look_ahead(q, best, nodes, nxt, gx, visible=self.clear_seg(q, nodes[best]))
+        q = q_in
+        v = np.array([tx - q[0], ty - q[1]])
+        nv = float(np.linalg.norm(v))
+        if nv < 1e-6:                       # exactly on the corner: aim at the goal / 角の上
+            v, nv = np.array([gx[0] - q[0], gx[1] - q[1]]), max(math.dist(q, gx), 1e-6)
+        return np.array([v[0] / nv * h, v[1] / nv * h, gp[2]]), h
+
+    def _edge_point(self, q):
+        """q, or (inside a zone) the nearest point of that zone's edge. / 区域内なら最寄りの辺の点"""
+        for r in self.nofly:
+            if r["x0"] < q[0] < r["x1"] and r["y0"] < q[1] < r["y1"]:
+                opts = [(q[0] - r["x0"], (r["x0"], q[1])), (r["x1"] - q[0], (r["x1"], q[1])),
+                        (q[1] - r["y0"], (q[0], r["y0"])), (r["y1"] - q[1], (q[0], r["y1"]))]
+                return min(opts)[1]
+        return q
+
+    LOOK = 25.0       # goal_route: aim at the furthest point of the path within 25 m that is in sight / 25 m 先まで
+
+    def _look_ahead(self, q, best, nodes, nxt, gx, visible):
+        """The point the goal direction aims at: the corner itself while it is more than LOOK m
+        away; closer, the furthest point of the path up to LOOK m (along it) that is in plain
+        sight of the true zone edges, so the direction turns gradually round the corner
+        instead of swinging as the drone passes it (and never points through a zone).
+        目標方向の狙い点：角が LOOK m より遠ければ角、近ければ経路上 LOOK m 以内で見通せる最も
+        先の点（角で急に向きが変わらず、区域を通る方向は指さない）。"""
+        c = nodes[best]
+        d0 = math.dist(q, c)
+        if not visible or d0 >= self.LOOK:
+            return c
+        pts, k = [c], nxt[best]
+        while k >= 0 and len(pts) <= len(nodes):
+            pts.append(nodes[k])
+            k = nxt[k]
+        pts.append(gx)
+        cand, left = [], self.LOOK - d0
+        for a, b in zip(pts[:-1], pts[1:]):
+            seg = math.dist(a, b)
+            n = int(min(seg, left))
+            cand += [(a[0] + (b[0] - a[0]) * t / seg, a[1] + (b[1] - a[1]) * t / seg) for t in range(1, n + 1)]
+            left -= seg
+            if left <= 0:
+                break
+        for pt in reversed(cand):
+            if not any(self.seg_hits_rect(q, pt, r, 0.0) for r in self.nofly):
+                return pt
+        return c
+
+
+class NavEnv(gym.Env):
+    metadata = {"render_modes": []}
+
+    def __init__(self, map_name="OitaKosen", wind_level=0.0, seed=None, goal_route=False, route_margin=None):
+        self.m = load_map(map_name)
+        self.H = Heights(map_name)
+        self.grid = BuildingGrid(self.m["buildings"], self.m["bounds"])
+        self.nofly = nofly_zones(map_name, self.m)        # the CARLA sim's zones / CARLA と同じ区域
+        # route_margin (train.py --route-margin, 2026-11-25): GeoRoute corners this far outside the
+        # zones (None = 1 m, the old value) / 経路の角の区域からの余白（既定 1 m）
+        self.route = GeoRoute(self.nofly, margin=route_margin)
+        # goal_route (opt-in, train.py --goal-route): the goal in the observation points at
+        # the next corner of the shortest legal path round the no-fly zones (same size and
+        # scaling; unchanged when the straight line is legal) / 観測の目標を合法経路の次の角へ
+        self.goal_route = bool(goal_route)
+        self.zones = self.m["zones"]["pods"]
+        self.wind_level = wind_level
+        self.rng = np.random.default_rng(seed)
+        ang = np.arange(RAYS) * 2 * math.pi / RAYS
+        self.ray_dirs = np.stack([np.cos(ang), np.sin(ang)], 1)
+        self.ray_d = np.linspace(2.0, RANGE, 20)
+        ang8 = np.arange(NOFLY_DIRS) * 2 * math.pi / NOFLY_DIRS
+        self.nf_dirs = np.stack([np.cos(ang8), np.sin(ang8)], 1)
+        n_obs = 3 + 3 + 3 + 2 + 2 + 3 + RAYS + 8 + NOFLY_DIRS + 4 + 1 + 1
+        self.observation_space = gym.spaces.Box(-10.0, 10.0, (n_obs,), np.float32)
+        self.action_space = gym.spaces.Box(-1.0, 1.0, (4,), np.float32)
+        self.drops = [b for b in self.m["buildings"] if b["deliverable"]]
+        self.log = None
+
+    @property
+    def route_margin(self):
+        return self.route.margin
+
+    @route_margin.setter
+    def route_margin(self, m):      # settable through SubprocVecEnv env_method("__setattr__") / 学習側から設定可
+        self.route.margin = m
+
+    # -- world queries / 世界の問い合わせ
+    def _in_nofly(self, p, grow=0.0):
+        return any(r["x0"] - grow <= p[0] <= r["x1"] + grow and r["y0"] - grow <= p[1] <= r["y1"] + grow
+                   for r in self.nofly)
+
+    def _zone_of(self, p):
+        for k, r in self.zones.items():
+            if r["x0"] <= p[0] <= r["x1"] and r["y0"] <= p[1] <= r["y1"]:
+                return k
+        return None
+
+    def _open_sky(self, p, r):
+        """Nothing above 1.5 m within r metres (no canopy overhead). / 上空が開いているか"""
+        return open_sky(self.H, p, r)
+
+    def _phi(self, d):
+        """Closeness score: rises as d falls, steeply near the drop. / 近さの得点"""
+        return -PROG_K * d + NEAR_BONUS * math.exp(-d / NEAR_SCALE)
+
+    def _ranges(self, p, dz=0.0):
+        """Free distance along each ray at height p.z + dz. / 各方向の空き距離"""
+        X = p[0] + self.ray_dirs[:, 0:1] * self.ray_d[None, :]
+        Y = p[1] + self.ray_dirs[:, 1:2] * self.ray_d[None, :]
+        hit = self.H.top_at(X, Y) > p[2] + dz
+        first = np.where(hit.any(1), hit.argmax(1), len(self.ray_d))
+        return np.where(first < len(self.ray_d), self.ray_d[np.minimum(first, len(self.ray_d) - 1)], RANGE)
+
+    # -- progress around no-fly zones (2026-11-18) / 飛行禁止区域を回る距離 (GeoRoute)
     def _dist(self, goal, p):
         """Distance used by the progress reward: straight, or (geo_progress) the
         horizontal shortest path round the no-fly zones, with the height difference.
         報酬用の距離：直線、または飛行禁止区域を回る最短経路（高さの差を含む）。"""
         if not getattr(self, "geo_progress", False) or not self.nofly:
             return float(np.linalg.norm(goal - p))
-        gx = (float(goal[0]), float(goal[1]))
-        if getattr(self, "_geo", None) is None or self._geo[0] != gx:
-            self._geo_prepare(goal)
-        _g, nodes, dist = self._geo
-        q = (float(p[0]), float(p[1]))
-        if self._clear_seg(q, gx):
-            h = math.dist(q, gx)
-        else:
-            h = min((math.dist(q, n) + dist[i] for i, n in enumerate(nodes)
-                     if dist[i] < float("inf") and self._clear_seg(q, n)), default=None)
-            if h is None:                       # no corner in sight: via the nearest one, never straight
-                h = min((math.dist(q, n) + dist[i] for i, n in enumerate(nodes) if dist[i] < float("inf")),
-                        default=math.dist(q, gx))
-        return math.hypot(h, float(goal[2] - p[2]))
+        return math.hypot(self.route.length(goal, p), float(goal[2] - p[2]))
 
     def _crosses_nofly(self, a, b):
         """Does the straight line a -> b pass through a no-fly zone? / 直線が飛行禁止区域を通るか"""
@@ -202,13 +463,22 @@ class NavEnv(gym.Env):
         return False
 
     def _nofly_dist(self, p):
+        """First sample (5-150 m, 30 steps) inside a no-fly zone along each of the 8 directions.
+        Vectorised 2026-11-27: the same sample points and the same inclusive tests as the old
+        per-point loop over _in_nofly, so the readings are identical (was 44 % of step time).
+        8 方向それぞれで飛行禁止区域に入る最初の距離。2026-11-27 にベクトル化（同じ点・同じ判定で
+        結果は同一、以前は step 時間の 44 %）。"""
         out = np.full(NOFLY_DIRS, NOFLY_RANGE)
+        if not self.nofly:
+            return out
         steps = np.linspace(5.0, NOFLY_RANGE, 30)
-        for k, d in enumerate(self.nf_dirs):
-            for s in steps:
-                if self._in_nofly((p[0] + d[0] * s, p[1] + d[1] * s)):
-                    out[k] = s
-                    break
+        X = p[0] + self.nf_dirs[:, 0:1] * steps[None, :]
+        Y = p[1] + self.nf_dirs[:, 1:2] * steps[None, :]
+        inside = np.zeros(X.shape, bool)
+        for r in self.nofly:
+            inside |= (r["x0"] <= X) & (X <= r["x1"]) & (r["y0"] <= Y) & (Y <= r["y1"])
+        hit = inside.any(1)
+        out[hit] = steps[inside.argmax(1)[hit]]
         return out
 
     # -- episodes / エピソード
@@ -289,7 +559,7 @@ class NavEnv(gym.Env):
         self._update_goal()
         self.wind = Wind(self.rng, level=self.wind_level, grid=self.grid)
         self.n = 0
-        self._geo = None
+        self.route.reset()
         self.d_best = self._dist(self.goal, self.drone.p)
         self._d_last = self.d_best
         self.d0 = self.d_best
@@ -305,13 +575,16 @@ class NavEnv(gym.Env):
 
     def _obs(self):
         p, v, acc, roll, pitch, yaw = self.drone.sensors(self.rng)
-        gp = self.goal - p
+        if getattr(self, "goal_route", False):
+            gp, dist = self.route.goal_vec(self.goal, p)    # next corner, legal length / 次の角・経路長
+        else:
+            gp = self.goal - p
+            dist = float(np.linalg.norm(gp[:2]))
         g_here = float(self.H.ground_at(p[0], p[1]))
         t_here = float(self.H.top_at(p[0], p[1]))
         rng = self._ranges(self.drone.p)
         rng_low = self._ranges(self.drone.p, -5.0)[::2]
         nfd = self._nofly_dist(self.drone.p)
-        dist = float(np.linalg.norm(gp[:2]))
         o = np.concatenate([
             rot(yaw, gp) / 100.0, rot(yaw, v) / 15.0, rot(yaw, acc) / 10.0,
             [math.sin(roll) / math.sin(MAX_TILT), math.sin(pitch) / math.sin(MAX_TILT)],

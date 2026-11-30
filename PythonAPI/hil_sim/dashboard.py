@@ -51,11 +51,13 @@ except IndexError:
 
 import carla
 from flask import Flask, Response, jsonify, request, send_file, send_from_directory
+from flask.json.provider import DefaultJSONProvider
 
 from delivery import live as delivery_live
 from delivery import zones as delivery_zones
 import drone_windows
 import minipod_windows
+import drone_rates
 import ffb_settings
 import keybinds
 import seasons
@@ -66,6 +68,7 @@ from lane_limits import LaneLimits
 import windows_control
 import launch_options
 import pipeline_control
+import data_reports
 
 
 STATE_LOCK = threading.Lock()
@@ -1196,7 +1199,48 @@ def telemetry_worker(host, port, log_dir=None):
         time.sleep(0.1)
 
 
+def _finite(o):
+    """A copy of ``o`` with every NaN / inf float replaced by None.
+    NaN / inf を None に置き換えた複製"""
+    if isinstance(o, float):
+        return o if math.isfinite(o) else None
+    if isinstance(o, dict):
+        return {k: _finite(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_finite(v) for v in o]
+    return o
+
+
+class _FiniteJSON(DefaultJSONProvider):
+    """jsonify that never writes NaN / Infinity: the browser's JSON parser
+    rejects them, so one NaN in a sim's state file blanked a whole page. The
+    normal case costs nothing (one dumps); only a reply holding NaN is cleaned.
+    NaN / Infinity を出さない jsonify（ブラウザが読めずページが空になるため）。
+    通常は追加コストなし、NaN を含む応答だけ置き換える。"""
+
+    def dumps(self, obj, **kwargs):
+        try:
+            return super().dumps(obj, allow_nan=False, **kwargs)
+        except ValueError:
+            return super().dumps(_finite(obj), **kwargs)
+
+
 app = Flask(__name__)
+
+
+# The dashboard is served on every interface so other devices can watch; changes
+# (launch, stop, training, keybinds, settings) are accepted only from this PC.
+# The old /shutdown route (pkill + kill CarlaUE4, never used by the UI) is removed
+# (2026-11-27). / 閲覧は LAN から可、変更はこの PC からのみ（/shutdown は削除）
+_LOCAL_ADDRS = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+
+@app.before_request
+def _local_changes_only():
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.remote_addr not in _LOCAL_ADDRS:
+        return jsonify({"error": "changes only from this PC / 変更はこの PC からのみ"}), 403
+    return None
+app.json = _FiniteJSON(app)
 
 
 @app.route("/telemetry")
@@ -1482,6 +1526,23 @@ def tuning():
         except Exception as exc:
             return jsonify({"error": str(exc)}), 500
     return jsonify(data)
+
+
+# Free-roam drone rates shared with play_drone.py, which re-reads
+# drone_rates.json by mtime ~1x/s while flying (schema, presets, Betaflight
+# maths and validation in drone_rates.py). GET: values, schema, presets with
+# their max deg/s; POST: {"preset"} / {"reset"} / {"values"} / {"save_preset"}
+# / {"delete_preset"}.
+# play_drone.py と共有するドローンのレート（drone_rates.json、飛行中に約 1 秒ごとに再読込）。
+@app.route("/api/drone_rates", methods=["GET", "POST"])
+def api_drone_rates():
+    if request.method == "POST":
+        try:
+            state, error = drone_rates.apply_request(request.get_json(silent=True) or {})
+        except OSError as exc:
+            return jsonify({"error": str(exc)}), 500
+        return jsonify(dict(drone_rates.api_state(state=state), error=error))
+    return jsonify(dict(drone_rates.api_state(), error=None))
 
 
 # Force-feedback settings shared with carla_ffb.py, which re-reads
@@ -1829,63 +1890,6 @@ def _wait_for_port(port, limit=60.0):
     return False
 
 
-def _shutdown_worker():
-    """Stop the whole simulation stack and free its ports.
-
-    First kill the manual-control window: when launched via run_pipeline.py
-    its supervisor then terminates every child cleanly (traffic, viewers,
-    CarlaUE4, and this dashboard) and all ports are released. If we are
-    still alive after that grace period (standalone use), kill CARLA
-    directly and exit this process too.
-
-    シミュレーション一式を停止しポートを解放する。まず運転ウィンドウを
-    終了させる：run_pipeline.py 経由なら監視プロセスが全ての子（交通・
-    ビューア・CarlaUE4・本ダッシュボード）をクリーンに終了させ、ポートも
-    解放される。猶予時間を過ぎても生きていれば（単体起動の場合）、CARLA を
-    直接終了させ、本プロセスも終了する。
-    """
-    time.sleep(0.3)   # let the HTTP response flush / レスポンス送信を待つ
-    for pat in ("manual_control_steeringwheel", "sensor_viewer.py",
-                "generate_traffic.py", "agent_drive.py"):
-        try:
-            subprocess.call(["pkill", "-f", pat])
-        except Exception:
-            pass
-    # Grace period for run_pipeline's terminate_all (it will kill us too).
-    # run_pipeline の terminate_all の猶予（本プロセスも終了させてくれる）。
-    time.sleep(6.0)
-    # Still alive -> standalone use: kill CARLA ourselves. UE4 often
-    # ignores SIGTERM, so escalate to SIGKILL and verify port 2000 is
-    # actually released.
-    # まだ生きている＝単体起動：CARLA を自ら終了させる。UE4 は SIGTERM を
-    # 無視しがちなので SIGKILL へ段階的に強め、ポート2000の解放を確認する。
-    for pat in ("CarlaUE4-Linux-Shipping", "CarlaUE4.sh"):
-        try:
-            subprocess.call(["pkill", "-f", pat])
-        except Exception:
-            pass
-    time.sleep(3.0)
-    for pat in ("CarlaUE4-Linux-Shipping", "CarlaUE4.sh"):
-        try:
-            subprocess.call(["pkill", "-9", "-f", pat])
-        except Exception:
-            pass
-    for _ in range(10):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            if s.connect_ex(("127.0.0.1", 2000)) != 0:
-                print("[dashboard] port 2000 released")
-                break
-        time.sleep(0.5)
-    print("[dashboard] shutdown requested from the web UI - exiting")
-    os._exit(0)
-
-
-# Optional windows of the pipeline (sensor viewer, drone cameras): run_pipeline
-# writes pipeline_status.json about once a second; a click here writes
-# pipeline_control.json, which it carries out (windows_control.py).
-# パイプラインの任意ウィンドウ（センサービューア・ドローンカメラ）：状態は
-# run_pipeline が約 1 秒ごとに pipeline_status.json へ書き、ここでのクリックは
-# pipeline_control.json に書かれてパイプラインが実行する（windows_control.py）。
 @app.route("/daycycle", methods=["GET", "POST"])
 def daycycle_route():
     """Day/night cycle and dynamic weather (weather_cycle.py reads the file
@@ -1982,7 +1986,8 @@ _RL_ROWS = {}                  # brain -> (file key, parsed rows) / 解析済み
 @app.route("/rl/state")
 def rl_state():
     """Trainer status, progress rows and checkpoints of one brain. / 学習の状態"""
-    brain = request.args.get("brain", "flight")
+    # a bare name: the brain is part of file paths below / ファイル名に使うため名前のみ
+    brain = os.path.basename(request.args.get("brain", "flight"))
     try:
         st = json.load(open(os.path.join(RL_RES, "train_state.json" if brain == "flight"
                                          else "train_state_%s.json" % brain)))
@@ -2022,9 +2027,27 @@ def rl_state():
                                            else "mission_rule_baseline.json")))
     except (OSError, ValueError):
         pass
+    try:
+        info = data_reports.brain_info(RL_DIR, os.path.basename(brain))
+    except Exception as exc:                    # a half-written file / 書き込み途中
+        info = {"error": str(exc)[:200]}
     return jsonify({"state": st, "alive": alive, "progress": rows, "rule": rule,
                     "checkpoints": [os.path.basename(c) for c in ck],
-                    "drone_checkpoints": [os.path.basename(c) for c in ck_drone]})
+                    "drone_checkpoints": [os.path.basename(c) for c in ck_drone],
+                    "info": info, "as_of": time.time()})
+
+
+@app.route("/rl/nav/evals")
+def rl_nav_evals():
+    """The nav brain's evaluation history: route / detour / corner-margin checks and the
+    CARLA-trip failure analyses, read from rl_delivery/ (data_reports.nav_evals).
+    航法ブレインの評価履歴（経路・迂回・角の余白の確認と CARLA 試行の失敗解析）"""
+    try:
+        out = data_reports.nav_evals(RL_DIR)
+    except Exception as exc:
+        return jsonify({"error": str(exc)[:300], "checks": [], "analyses": []}), 500
+    out["as_of"] = time.time()
+    return jsonify(out)
 
 
 @app.route("/rl/train", methods=["POST"])
@@ -2042,9 +2065,13 @@ def rl_train():
     if body.get("resume"):
         cmd.append("--resume")
     os.makedirs(RL_RES, exist_ok=True)
-    log = open(os.path.join(RL_RES, "train_%s.log" % body.get("brain", "flight")), "a")
-    _rl_proc["p"] = subprocess.Popen(cmd, cwd=os.path.dirname(RL_DIR), stdout=log, stderr=subprocess.STDOUT,
-                                     start_new_session=True)
+    # bare name (no "../" out of results/); the child keeps its own copy of the
+    # log handle, so ours is closed (it leaked one per start)
+    # 名前のみ（results/ の外に書かない）。子が複製を持つので親側は閉じる
+    with open(os.path.join(RL_RES, "train_%s.log" % os.path.basename(str(body.get("brain", "flight")))),
+              "a") as log:
+        _rl_proc["p"] = subprocess.Popen(cmd, cwd=os.path.dirname(RL_DIR), stdout=log,
+                                         stderr=subprocess.STDOUT, start_new_session=True)
     return jsonify({"ok": True, "pid": _rl_proc["p"].pid})
 
 
@@ -2084,6 +2111,8 @@ def rl_watch():
     cmd = [RL_PY, "-W", "ignore", "-m", "rl_delivery.watch", "--brain", str(body.get("brain", "flight")),
            "--checkpoint", ck, "--wind", str(float(body.get("wind", 1.0))),
            "--seed", str(int(body.get("seed", 7))), "--out", out, "--drone-checkpoint", dck]
+    if brain == "porter" and str(body.get("mode", "")) in ("door", "lobby", "return"):
+        cmd += ["--mode", str(body["mode"])]            # porter: which job / ポーターの仕事
     try:
         r = subprocess.run(cmd, cwd=os.path.dirname(RL_DIR), capture_output=True, text=True, timeout=180)
     except subprocess.TimeoutExpired:
@@ -2104,6 +2133,27 @@ def rl_paper1_data():
         return jsonify(p1_report.build())
     except Exception as e:                      # a half-written file during a run / 書き込み途中
         return jsonify({"error": str(e)[:300]}), 500
+
+
+@app.route("/rl/paper2/data")
+def rl_paper2_data():
+    """Paper 2 (porter bots, preliminary): training curve, the data sheet of evaluations
+    (rl_delivery/research/paper2/paper2_results.csv) and the training checks.
+    Paper 2（ポーター、暫定）の学習曲線・結果シート・確認記録"""
+    try:
+        from rl_delivery import paper2_report
+        return jsonify(paper2_report.build())
+    except Exception as e:                      # a half-written file / 書き込み途中
+        return jsonify({"error": str(e)[:300]}), 500
+
+
+@app.route("/paper2")
+def paper2_page():
+    """The Paper 2 results page (new tab). / Paper 2 結果ページ"""
+    page = os.path.join(WEB_DIST, "paper2.html")
+    if os.path.exists(page):
+        return send_file(page)
+    return "web build missing: cd web && npm run build", 404
 
 
 @app.route("/paper1")
@@ -2159,12 +2209,6 @@ def windows_route():
         st["queued"] = {"window": body.get("window"), "action": body.get("action")}
         return jsonify(st)
     return jsonify(windows_control.read_status())
-
-
-@app.route("/shutdown", methods=["POST"])
-def shutdown():
-    threading.Thread(target=_shutdown_worker, daemon=True).start()
-    return jsonify({"ok": True})
 
 
 @app.route("/signal", methods=["GET", "POST"])
@@ -2321,6 +2365,21 @@ def sessions():
 _SESSIONS_CACHE = {}
 
 
+DELIVERY_RUNS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "delivery")
+PAPER1_RES = os.path.join(RL_DIR, "research", "paper1")
+
+
+@app.route("/delivery/sessions")
+def delivery_sessions():
+    """Every delivery run in data/delivery/<stamp>/ (summary.json, else events.csv for a live
+    or killed run), with its mode (auto / manual delivery / Paper 1 CARLA test).
+    配送ランの一覧（summary.json、無ければ events.csv から）"""
+    try:
+        return jsonify(data_reports.delivery_runs(DELIVERY_RUNS_DIR, PAPER1_RES))
+    except Exception as exc:
+        return jsonify({"error": str(exc)[:300], "runs": []}), 500
+
+
 @app.route("/download")
 def download():
     from flask import send_file
@@ -2334,10 +2393,32 @@ def download():
 
 # -- launcher and live control (launcher.py, pipeline_control.py) ----------
 # ランチャーと動作中の操作
+_LAUNCH_OPTIONS_MTIME = [None]
+
+
+def _fresh_launch_options():
+    """Re-import launch_options.py when the file changed, so a new option (a new
+    play mode...) shows on the Launch page and survives clean() without
+    restarting the dashboard. / 変更されたら launch_options.py を読み直す。"""
+    global launch_options
+    import importlib
+    try:
+        m = os.path.getmtime(launch_options.__file__)
+    except (OSError, TypeError):
+        return
+    if _LAUNCH_OPTIONS_MTIME[0] is not None and m != _LAUNCH_OPTIONS_MTIME[0]:
+        try:
+            launch_options = importlib.reload(launch_options)
+        except Exception as exc:    # a half-saved edit: keep the old one / 編集途中なら旧版
+            print("[dashboard] launch_options reload failed: %s / 再読込に失敗" % exc)
+    _LAUNCH_OPTIONS_MTIME[0] = m
+
+
 @app.route("/api/launcher", methods=["GET", "POST"])
 def launcher_route():
     """GET: what runs, the option schema, maps and cars, the saved options.
     POST {action: launch|stop|relaunch, options}. / 起動状態・設定・起動依頼。"""
+    _fresh_launch_options()
     if request.method == "POST":
         body = request.get_json(silent=True) or {}
         a = body.get("action")
@@ -2358,8 +2439,12 @@ def launcher_route():
     now = time.time()
     launcher_live = ls.get("phase") not in (None, "off") and now - float(ls.get("t", 0)) < 5.0
     pipeline_live = ps.get("phase") in ("running", "switching") and now - float(ps.get("t", 0)) < 5.0
-    if not hasattr(launcher_route, "catalog"):
+    # refreshed every 30 s: a map imported (or a car built) while the dashboard runs
+    # shows up without a restart (2026-11-26: Sakuragaoka was missing)
+    # 30 秒ごとに更新（起動中に取り込んだマップ・車も表示される）
+    if now - getattr(launcher_route, "catalog_t", 0.0) > 30.0:
         launcher_route.catalog = launch_options.catalog()
+        launcher_route.catalog_t = now
     return jsonify({"launcher": ls if launcher_live else None, "pipeline": ps if pipeline_live else None,
                     "schema": launch_options.SCHEMA, "groups": launch_options.GROUPS,
                     "saved": launch_options.load_saved(), "catalog": launcher_route.catalog})
@@ -2379,7 +2464,10 @@ def control_route():
 @app.route("/api/pipeline/log")
 def pipeline_log_route():
     """The last lines of the launched pipeline's output. / 起動したパイプラインの出力。"""
-    n = max(10, min(2000, int(request.args.get("n", 200))))
+    try:
+        n = max(10, min(2000, int(request.args.get("n", 200))))
+    except (TypeError, ValueError):     # ?n=abc was a 500 / 不正な n は既定値
+        n = 200
     try:
         with open(pipeline_control.LOG_PATH, "rb") as fh:
             fh.seek(0, 2)

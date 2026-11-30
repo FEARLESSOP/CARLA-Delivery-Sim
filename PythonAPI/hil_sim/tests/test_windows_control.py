@@ -309,6 +309,11 @@ rp.subprocess = types.SimpleNamespace(
     TimeoutExpired=saved["subprocess"].TimeoutExpired)
 rp.time.sleep = lambda s: None
 wc.CONTROL_PATH, wc.STATUS_PATH, ms.REQUEST_PATH = CTRL, STAT, REQ
+# never the live pipeline's heartbeat / state / requests (deleting the heartbeat
+# restarts its tick master) / 動作中のパイプラインの死活・状態・依頼ファイルに触れない
+rp.HEARTBEAT_PATH = rp.Path(TMP) / "traffic_heartbeat.json"
+rp.pipeline_control.CONTROL_PATH = os.path.join(TMP, "pc_control.json")
+rp.pipeline_control.STATE_PATH = os.path.join(TMP, "pc_state.json")
 take = rp.take_map_request
 rp.take_map_request = lambda rc, path=None, now=None: take(rc, REQ, now)
 try:

@@ -24,6 +24,10 @@ traffic_heartbeat.json
 ffb_tuning.json
 ffb_presets.json
 vehicle_tuning.json
+# free-roam drone rates + presets (dashboard Settings > Drone rates; defaults in
+# drone_rates.py) / ドローンのレート設定（既定値は drone_rates.py）
+drone_rates.json
+drone_rates.json.tmp
 
 # delivery model build: log and this machine's backup of CARLA's VehicleFactory
 # (build_models.sh --restore-factory) / ビルドログと VehicleFactory のバックアップ

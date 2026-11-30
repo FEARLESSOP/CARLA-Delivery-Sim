@@ -306,6 +306,9 @@ class LmpVanMixin(object):
     def lmp_drone_work(self, t, dt):
         self.hold()
         a, job, stop = self.anim, self._job, self.stops[0]
+        pl = getattr(self, "player", None)
+        if pl is not None and pl.drone is not None:
+            return                            # the player's drone is out: one at a time / 1 機ずつ
         if job["phase"] == "receive":
             if self._receive(t, stop, dt):
                 job["phase"] = "launch"
@@ -323,6 +326,11 @@ class LmpVanMixin(object):
                 a.play("open")
             elif not a.lift_up():
                 a.play("raise")
+            elif pl is not None:
+                # the player launches with the button; the lift stays up for the landing
+                # プレイヤーがボタンで発進。着陸のためリフトは上げたまま
+                if pl.want_launch(self):
+                    self._launch(t, stop, player=pl)
             else:
                 self._launch(t, stop)
                 a.play("lower")               # doors stay open for the next / 扉は開けたまま
@@ -375,26 +383,35 @@ class LmpVanMixin(object):
             for o in self.hub_orders(self.stops[0]):
                 self.fail_order(t, o, "no_drone")
 
-    def _launch(self, t, stop):
+    def _launch(self, t, stop, player=None):
         u, order = self.loaded
         self.loaded = None
         hover, z, moved = self.trip_plan(order)
-        meet_stop = self.meet_point(stop)
+        meet_stop = self.meet_point(stop) if player is None else stop
         need = self.mission_need(order, meet_stop)
         if meet_stop is not stop and u.battery.level < need:
             meet_stop = stop                  # can't reach the next stop: meet here / ここで合流
             need = self.mission_need(order, stop)
         meet = meet_stop.location
-        u.start_mission(self, order, hover, z, meet, self.sky.check.flight_z(hover, meet))
+        if player is not None:
+            # flown by the player, back onto this pod's lift (delivery/player.py)
+            # プレイヤーが操縦し、このポッドのリフトへ戻る
+            u.start_mission(self, order, hover, z, meet, self.sky.check.flight_z(hover, meet),
+                            flight=player.mission(self, u, order, hover))
+        else:
+            u.start_mission(self, order, hover, z, meet, self.sky.check.flight_z(hover, meet))
         i = self.lmp_units.index(u)
         self.slots[i] = None
         self.drone = None
         self.launched.add(order.id)
         self.in_air[u] = order
         self._tray_out = True
-        m = self.meets.setdefault(id(meet_stop), {"stop": meet_stop, "units": []})
-        m["units"].append(u)
+        if player is None:
+            m = self.meets.setdefault(id(meet_stop), {"stop": meet_stop, "units": []})
+            m["units"].append(u)
         where = "here" if meet_stop is stop else "at the next stop (%s)" % meet_stop.kind
+        if player is not None:
+            where += " (player)"
         self.log(t, "drone_launch", order, pos=self.roof(),
                  detail="D%d at %.0f%% (needs ~%.0f%%), cruise %.0f m; meets the pod %s"
                  % (u.id, u.battery.level, need - self.sky.bm.reserve, z - self.roof()[2], where))
@@ -533,6 +550,9 @@ class LmpVanMixin(object):
         if ph == "settle":                    # let the drone prep finish first / 準備を完了
             if self._loading or self._crane or a.busy("m") or a.busy("batt") or a.busy("roof"):
                 return
+            pl = getattr(self, "player", None)
+            if pl is not None and not pl.want_locker(self):
+                return                        # waits for the player's button / ボタン待ち
             job["phase"] = "direct"
             a.play("direct_order")
         elif ph == "direct":

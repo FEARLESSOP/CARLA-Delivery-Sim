@@ -13,7 +13,7 @@ it holds the user's rules, the working method, the gates, the checks and the tra
 ## What this is
 
 A human-in-the-loop driving-study rig on CARLA 0.9.16, driven with a Logitech G923 wheel (or
-the keyboard). `run_pipeline.py` boots the simulator, traffic, the dashboard, viewers and the
+the keyboard, or a gamepad: RT/LT pedals, left stick steer, B handbrake, Back camera; launch option `drive_input` auto / wheel / gamepad / keyboard; `tests/test_gamepad_drive.py`). `run_pipeline.py` boots the simulator, traffic, the dashboard, viewers and the
 driving window as one supervised process tree; the telemetry feeds the RL layer in `rl/`.
 **Where is what:** `FILES.md` (every important file by topic). **How to run / every feature:**
 `README.md`. **Every change + rebuild + open items:** `../../CARLA_RIG_SETUP_FROM_SCRATCH.md`.
@@ -76,7 +76,7 @@ that runs without CARLA (fake world / shimmed `carla`).
   `data/pipeline_control.json`, `data/pipeline_state.json`). The map list is the installed levels
   (`map_switch.build_cycle`): a newly installed map appears by itself.
 - **JSON side channels** next to the scripts, polled by mtime: `pedal_tuning.json`,
-  `keybinds.json`, `turn_signal.json`, `traffic_heartbeat.json`, `map_request.json` (F5: the
+  `drone_rates.json` (free-roam drone rates / presets, `drone_rates.py`, Settings > Drone rates), `keybinds.json`, `turn_signal.json`, `traffic_heartbeat.json`, `map_request.json` (F5: the
   window exits 75, the pipeline loads the map and restarts the clients), `ffb_tuning.json`,
   `vehicle_tuning.json`, `season.json`, `weather_cycle.json`, `data/road_overlay.json`,
   `data/bus_status.json`, `data/delivery_live/`. All git-ignored.
@@ -89,6 +89,12 @@ that runs without CARLA (fake world / shimmed `carla`).
 - **One definition of "bad driving":** `rl/rules.py` (alerts + rewards together).
 - **Delivery:** keep `delivery/planning.py`, `drone.py`, `zones.py` free of `carla` imports.
   The `airsim` backend has never run.
+- **Playable delivery:** launch option `play_mode` (none | driving | delivery | drone; old `manual_control`
+  migrates); `--play-delivery` runs `play_delivery.py` as the main window and `delivery_sim.py
+  --player-pod 1`; inputs over UDP 127.0.0.1:47800 (`docs/PLAYER_PROTOCOL.md`, `tests/test_play_delivery.py`).
+- **Free-roam drone:** `play_mode` drone -> `--play-drone` runs `play_drone.py` (FPV quad, own physics,
+  LB ANGLE / ACRO 3D, RB first / third person; passive, owns only body + camera `hil_fpvdrone`) as the main
+  window (`tests/test_play_drone.py`). `launcher.py` re-imports `launch_options.py` on each launch / relaunch.
 - **Data:** `data/<date>/<time>/telemetry.csv` + `summary.json` per session (study data: never
   delete).
 
@@ -133,3 +139,9 @@ git-ignored. Dashboard: AI training page (`/rl/state`, `/rl/train`, `/rl/watch`)
 `docs/TROUBLESHOOTING.md` (Xid GPU crash, PRIME, empty telemetry), `docs/DELIVERY.md`,
 `web/DEV.md`, `data/oita_bus/sources.md` (bus data credit line, CC BY 4.0: keep it wherever the
 buses are shown).
+
+**World keys in every window** (2026-11-26): O (road overlay), C / Shift+C (weather), F5 / Shift+F5 (map)
+and the pod / drone camera keys act on the world, so they work in every window, not only the driving
+window: `world_keys.py` (pygame windows) and `ue_keys.py` (the CarlaUE4 window, X11 key grabs, never
+W A S D Q E; started by run_pipeline unless `--no-ue-keys`). A new world-wide key goes in
+`world_keys.WINDOW_ACTIONS` (`tests/test_world_keys.py`).

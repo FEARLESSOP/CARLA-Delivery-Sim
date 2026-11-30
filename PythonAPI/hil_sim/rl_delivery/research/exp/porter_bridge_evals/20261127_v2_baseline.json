@@ -1,0 +1,428 @@
+{
+ "t": "2026-11-27 15:33",
+ "trips": 40,
+ "walkers": 12,
+ "seed": 31,
+ "runs": {
+  "step_021825672_v2.zip|OitaKosen": {
+   "trips": 40,
+   "delivered": 21,
+   "docked": 4,
+   "hit": 25,
+   "lost": 11,
+   "deliver_s": [
+    197.6,
+    175.6,
+    103.8,
+    173.3,
+    95.3,
+    164.8,
+    75.3,
+    183.3,
+    192.1,
+    164.8,
+    164.8,
+    106.8,
+    200.6,
+    230.8,
+    206.1,
+    266.3,
+    363.3,
+    222.8,
+    166.1,
+    160.1,
+    159.1
+   ],
+   "return_s": [
+    148.8,
+    73.5,
+    149.5,
+    283.3
+   ],
+   "bumps": 382,
+   "fails": [
+    [
+     0,
+     "return",
+     "hit"
+    ],
+    [
+     2,
+     "deliver",
+     "lost"
+    ],
+    [
+     3,
+     "deliver",
+     "lost"
+    ],
+    [
+     4,
+     "return",
+     "hit"
+    ],
+    [
+     5,
+     "deliver",
+     "hit"
+    ],
+    [
+     6,
+     "deliver",
+     "lost"
+    ],
+    [
+     7,
+     "return",
+     "hit"
+    ],
+    [
+     8,
+     "deliver",
+     "lost"
+    ],
+    [
+     10,
+     "return",
+     "hit"
+    ],
+    [
+     11,
+     "deliver",
+     "hit"
+    ],
+    [
+     12,
+     "return",
+     "lost"
+    ],
+    [
+     13,
+     "return",
+     "hit"
+    ],
+    [
+     14,
+     "deliver",
+     "hit"
+    ],
+    [
+     15,
+     "return",
+     "hit"
+    ],
+    [
+     16,
+     "deliver",
+     "hit"
+    ],
+    [
+     17,
+     "deliver",
+     "lost"
+    ],
+    [
+     18,
+     "return",
+     "hit"
+    ],
+    [
+     19,
+     "deliver",
+     "lost"
+    ],
+    [
+     20,
+     "return",
+     "hit"
+    ],
+    [
+     21,
+     "deliver",
+     "hit"
+    ],
+    [
+     23,
+     "deliver",
+     "hit"
+    ],
+    [
+     24,
+     "deliver",
+     "lost"
+    ],
+    [
+     25,
+     "return",
+     "hit"
+    ],
+    [
+     26,
+     "deliver",
+     "hit"
+    ],
+    [
+     27,
+     "return",
+     "lost"
+    ],
+    [
+     28,
+     "return",
+     "hit"
+    ],
+    [
+     29,
+     "deliver",
+     "hit"
+    ],
+    [
+     30,
+     "return",
+     "hit"
+    ],
+    [
+     31,
+     "deliver",
+     "lost"
+    ],
+    [
+     32,
+     "return",
+     "hit"
+    ],
+    [
+     34,
+     "return",
+     "hit"
+    ],
+    [
+     35,
+     "return",
+     "hit"
+    ],
+    [
+     36,
+     "deliver",
+     "hit"
+    ],
+    [
+     37,
+     "return",
+     "lost"
+    ],
+    [
+     38,
+     "deliver",
+     "hit"
+    ],
+    [
+     39,
+     "deliver",
+     "hit"
+    ]
+   ],
+   "summary": {
+    "deliver": 0.525,
+    "dock": 0.19047619047619047,
+    "both": 0.1,
+    "hit": 0.625,
+    "lost": 0.275,
+    "deliver_s": 179.65238095238095,
+    "return_s": 163.775,
+    "bumps_per_trip": 9.55
+   }
+  },
+  "step_021825672_v2.zip|Sakuragaoka": {
+   "trips": 40,
+   "delivered": 19,
+   "docked": 13,
+   "hit": 21,
+   "lost": 6,
+   "deliver_s": [
+    139.8,
+    78.8,
+    88.3,
+    84.5,
+    116.0,
+    261.8,
+    92.8,
+    249.6,
+    109.0,
+    229.6,
+    151.1,
+    168.3,
+    436.8,
+    320.6,
+    105.0,
+    173.1,
+    138.0,
+    142.5,
+    102.5
+   ],
+   "return_s": [
+    64.5,
+    74.3,
+    103.3,
+    119.0,
+    213.6,
+    106.3,
+    139.5,
+    207.1,
+    235.1,
+    251.6,
+    140.3,
+    198.6,
+    121.3
+   ],
+   "bumps": 352,
+   "fails": [
+    [
+     0,
+     "return",
+     "hit"
+    ],
+    [
+     1,
+     "deliver",
+     "hit"
+    ],
+    [
+     2,
+     "deliver",
+     "hit"
+    ],
+    [
+     4,
+     "deliver",
+     "hit"
+    ],
+    [
+     5,
+     "deliver",
+     "hit"
+    ],
+    [
+     6,
+     "return",
+     "hit"
+    ],
+    [
+     9,
+     "deliver",
+     "hit"
+    ],
+    [
+     10,
+     "deliver",
+     "hit"
+    ],
+    [
+     11,
+     "deliver",
+     "hit"
+    ],
+    [
+     12,
+     "deliver",
+     "hit"
+    ],
+    [
+     13,
+     "deliver",
+     "lost"
+    ],
+    [
+     14,
+     "return",
+     "hit"
+    ],
+    [
+     16,
+     "deliver",
+     "lost"
+    ],
+    [
+     19,
+     "deliver",
+     "hit"
+    ],
+    [
+     20,
+     "return",
+     "hit"
+    ],
+    [
+     21,
+     "deliver",
+     "hit"
+    ],
+    [
+     24,
+     "return",
+     "hit"
+    ],
+    [
+     25,
+     "deliver",
+     "hit"
+    ],
+    [
+     26,
+     "deliver",
+     "hit"
+    ],
+    [
+     28,
+     "deliver",
+     "hit"
+    ],
+    [
+     30,
+     "deliver",
+     "lost"
+    ],
+    [
+     31,
+     "return",
+     "hit"
+    ],
+    [
+     34,
+     "deliver",
+     "lost"
+    ],
+    [
+     35,
+     "deliver",
+     "hit"
+    ],
+    [
+     37,
+     "deliver",
+     "lost"
+    ],
+    [
+     38,
+     "deliver",
+     "hit"
+    ],
+    [
+     39,
+     "deliver",
+     "lost"
+    ]
+   ],
+   "summary": {
+    "deliver": 0.475,
+    "dock": 0.6842105263157895,
+    "both": 0.325,
+    "hit": 0.525,
+    "lost": 0.15,
+    "deliver_s": 167.7947368421053,
+    "return_s": 151.88461538461536,
+    "bumps_per_trip": 8.8
+   }
+  }
+ }
+}

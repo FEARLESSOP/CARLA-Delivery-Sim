@@ -196,6 +196,8 @@ never with steering:
 | fleet pod | waited 328 / 359 decisions | per-decision credit made a 30 s wait look cheaper than minutes-long drives: waiting while there is work costs −3 (else −0.2); fresh pod brain |
 | drive | crawled at 0.6–0.9 m/s | progress 0.1 -> 0.3 per metre |
 | drive | (design) never got moving with SAC: 0.08 m/s | pedal was +2.5 / −6.0 m/s²: random exploration braked more than it accelerated; now symmetric ±3 m/s² |
+| nav | (11-19 → 11-24) still flew into no-fly zones on ~70 % of crossing trips after detour practice + geo progress (66.8 M) | information, not steering: `--goal-route` shows the goal as the next corner of the legal path round the zones (same obs size, resumed from 66.8 M); zones from `data/delivery_zones.json` like the CARLA sim / 観測の目標を迂回経路の次の角に |
+| nav | (11-25) clipped zone corners: the route's corners were 1 m outside the zones, so the brain flew 0.0-0.2 m from them and wind or a cut corner meant a no-fly crash | `--route-margin` (8 m chosen): corners further out, same margin in training and CARLA via the checkpoint JSON; run-time test on 70.5 M: no-fly 6 → 3/30 (CARLA, calm), 2 → 0/32 (crossing) / 角の余白を 8 m に |
 | nav | (11-11 → 11-13) **policy collapse**: after a reward change (progress only for beating the best distance so far) on a resumed brain with `ent_coef` 0, the action stopped depending on the observation; the drone crept at ~1 m/s into the first building; 0 % landed for ~55 M steps | restart from the last healthy checkpoint (24 M), potential-based progress again, `ent_coef` 0.005 + log_std floor −2.0, goal-height cone removed (a hand-written rule), and **health alarms that stop training** (section 13). "Do nothing" was *not* a better strategy (−2.7 vs +39.4 discounted): exploration died, so the brain could not get back |
 
 Watch for new tricks: a failure type (time-out, battery, ceiling, standing
@@ -250,6 +252,68 @@ needs route information or far longer training. `latest` is the 66.8 M brain (he
 as before on normal trips).
 2 回目の geo 学習は健全だが迂回は改善せず。原因はおそらく観測（距離レイと直線方向のみ）。
 
+**Route goal (2026-11-24, `--goal-route`, opt-in).** Better information, not steering: the goal
+part of the observation (vector, distance, bearing) points at the next corner of the shortest
+legal path round the no-fly zones (`GeoRoute` in env_nav.py, the same visibility graph as geo
+progress), with the legal path's length; same size and scaling (54 numbers), so it resumes from
+66.8 M. Straight line legal = exactly the old observation. Smoothing: within 25 m of the corner
+it aims at the furthest path point in plain sight, another way round only when 5 m shorter, a
+GPS fix inside a zone is measured from its edge. On 16 crossing trips (66.8 M brain) the bearing
+changes 0.3° per step on average (p99 2.9°, max 22° while grazing an edge), the length ≤ 2.6 m
+per step (straight distance ≤ 2.7 m); 27 corner switches, none > 45°. **Zones:** env_nav and the
+bridge now read the delivery sim's own file `data/delivery_zones.json` (`nofly_zones()`); the copy
+in `maps/OitaKosen.json` was stale (big zone y0 −178 instead of −214.1), so numbers before
+2026-11-24 used a smaller zone. CARLA: `delivery_sim.py --policy-nav-route` or `HIL_NAV_ROUTE=1`
+(default off). Same 66.8 M brain, no retraining, 32 practice trips (new zones): crossing
+completed 3 → 17, no-fly 26 → 3; normal completed 18 → 20. Test: `tests/test_nav_goal_route.py`. Check: `nav_detour_check.py --route CKPT`
+→ `nav_detour_check_route.json`.
+観測の目標を「飛行禁止区域を回る最短合法経路の次の角」に変更（任意、同じ 54 次元で 66.8M から再開可）。
+直線が合法なら観測は従来と同一。区域は CARLA シムと同じ data/delivery_zones.json から読む（旧写しは古かった）。
+
+**Route-aware goal (2026-11-24).** With `--goal-route` (goal = next corner of the shortest legal path) from 66.8 M:
+the 70.5 M brain completes 24/32 crossing trips (66.8 M: 3), 30/32 normal trips (18) and 13/30 CARLA trips (11);
+no-fly crashes on crossing trips 2 (26). Training on past ~71 M raised obstacle crashes, so the run was stopped at 81.2 M
+and `latest` = step_070498324 (table: `rl_delivery/results/nav_route_overnight.md`). CARLA: `--policy-nav-route`.
+迂回目標入力で 70.5 M のブレインが迂回試行 24/32（旧 3）・通常 30/32 を達成。71 M 以降は障害物衝突が増えたため停止し、70.5 M を latest に。
+
+**CARLA-trip analysis and saved next steps (2026-11-25).** Bridge bug fixed (delivery/rl_bridge.py: the drone now
+holds position during the 3 s parcel drop; before, it drifted into trees/buildings): CARLA trips 13 → 22/30 completed
+(no-fly 9 → 6, obstacle 8 → 2) with the 70.5 M brain (rl_delivery/results/nav_carla_fail/README.md). **Saved for later:**
+(1) route corner margin as a parameter, ~8-10 m instead of 1 m, then fine-tune from 70.5 M (training and CARLA must use
+the same margin); (2) fly both check sets at the same wind (CARLA trips used wind 1.0, practice trips 0); (3) apply the
+open-sky-within-2 m rule to CARLA drop points (5 of 6 break it).
+CARLA 試験の解析：投下中のドリフト不具合を修正し CARLA 試験 13→22/30。後回し：角の余白 8〜10 m で再学習、同じ風で比較、投下点の上空確認。
+
+**Route corner margin (2026-11-25).** `train.py --route-margin M` (default: the resumed checkpoint's, else
+1 m = old brains unchanged) puts GeoRoute's corners M m outside the zones; it is stored in the checkpoint
+JSON next to `goal_route`, and the CARLA bridge, watch.py and the eval read it from there (override:
+`delivery_sim --policy-nav-route-margin` / `HIL_NAV_ROUTE_MARGIN`). Zones closer than 2·M: the offset
+across the gap is cut to half the gap (never < 1 m), so corners stay outside and the gap passable
+(`tests/test_nav_route_margin.py`). `nav_detour_check.py` is now seeded, flies every set at wind 0 and 1.0
+(`wind_<w>` keys; old keys kept) and adds `carla_trips_30_opensky` (CARLA drops moved to training's
+open-sky-within-2 m rule, `env_nav.open_sky_drop`; 5 of 6 move 1.5-7.5 m; check only: the live sim picks
+hover points by CARLA raycast, `SkyCheck.hover_point`, 1 m radius). 70.5 M brain, margin at run time only
+(completed / 32, 32, 30, 30; no-fly in brackets):
+
+| margin | calm: crossing, normal, CARLA, CARLA open-sky | wind 1.0: crossing, normal, CARLA, CARLA open-sky |
+|---|---|---|
+| 1 m | 24 (2), 30, 23 (6), 24 (6) | 19 (5), 23 (4), 19 (10), 20 (10) |
+| 5 m | 27 (1), 31, 27 (2), 30 (0) | 22 (5), 24 (3), 23 (6), 25 (5) |
+| **8 m** | 28 (0), 30, 26 (3), 30 (0) | 22 (4), 25 (3), 24 (5), 24 (6) |
+| 10 m | 27 (0), 30, 24 (5), 29 (1) | 24 (4), 23 (3), 24 (5), 25 (5) |
+
+Chosen: 8 m (fewest no-fly crashes overall, best calm). Wind still pushes ~5/30 into zones at any margin:
+that is for the fine-tune (`results/nav_route_margin/`). Smoke fine-tunes (4 worlds, 28-56 k steps) from 70.5 M
+lost landings at 8 m (88 → 62 %, battery crashes) and equally at 1 m (81 → 25 %, obstacle): watch the first evals.
+角の余白をパラメータ化（既定 1 m、JSON に保存しブリッジも同じ値を使用）。チェックは乱数固定・両方の風・上空確認付き投下点。8 m を採用。
+
+**8 m corner margin (2026-11-25).** The 70.5 M brain with the route corners 8 m out (run time, no retraining) completes
+28/32 crossing, 30/32 normal and 24/30 CARLA trips (wind 1.0; open-sky drops in calm air 30/30). A fine-tune at 8 m from
+70.5 M (14:56-16:42, to 76.4 M) peaked at 74.6 M but no checkpoint beat it (best: 25 / 25 / 24) and obstacle crashes rose
+after ~75 M, as in the 11-24 run; checkpoints moved to checkpoints/nav/after_margin8_20261125/. `latest` = 70.5 M with
+`route_margin` 8.0 in its JSON, so CARLA flies 8 m corners by default (rl_delivery/results/nav_route_margin/).
+角の余白 8 m（再学習なし）で 70.5 M が最良。8 m での追加学習は上回らず、75 M 以降は障害物衝突が増加。latest は 70.5 M＋8 m。
+
 ## 8. Curricula
 
 - nav: trips 80 m, +60 m steps to 200 m, then +150 m to 900 m, each when 70 %
@@ -276,6 +340,10 @@ as before on normal trips).
   `--resume` takes the **newest file by time**; to start from a given brain use
   `--checkpoint FILE`. Resuming a brain across a reward change is a new run:
   watch explained variance and the health probe (section 13).
+- No-fly zones: `rl_delivery/maps/<Map>.json` holds a copy made by prepare_map that goes stale
+  when the zones are redrawn on the dashboard; env_nav and the CARLA bridge read
+  `data/delivery_zones.json` (2026-11-24). The fleet world still uses the copy: rerun prepare_map.
+  飛行禁止区域の写しは古くなるので、航法と CARLA ブリッジは delivery_zones.json を読む。
 - OpenDRIVE `<speed max>` is in **m/s** unless it has a `unit`: until 2026-11-13
   prepare_map / prepare_drive stored it as km/h, so the driving brain learnt
   8.3 km/h limits on 30 km/h roads. `road_speeds()` converts now.
@@ -387,3 +455,112 @@ evaluations with crash ≥ 80 %, write `results/STOP_nav` with the reason (also 
 `train_state_nav.json` → `alarm`); roll back to the last healthy checkpoint
 (`--checkpoint`) and fix the world or reward. The curriculum does not advance
 while any alarm is on.
+
+## 14. Porter bots (Mini Delivery Pods of the LMH-3 hub) / ポーター（ミニポッド）
+
+**Started 2026-11-26 (user decisions):** the LMH-3 hub ("mini pod") stays code; its three
+porter bots are pure RL, drive **on the sidewalk**, see the **goal only** (no route), no
+safety layer; hand-overs: **door drop** and **lobby** (through the door to the counter;
+the locker port is not used). Two brains: driving (this section) and hub crew (later).
+
+- **Map** `rl_delivery/porter_map.py` (maps/.venv, scipy) -> `maps/<Name>_porter.npz` +
+  `<Name>_porter_dist.npy` (memory-mapped): 0.5 m surface grid in CARLA's frame (WALL,
+  WALK, CROSS, ROAD, LAWN, PRIVATE, LOBBY, DOOR, SIDE = roadside strip 路側帯), crossings
+  with their pedestrian signal (hokousha.json), a door per building (drop 0.85 m out, rear
+  to the door), lobbies in buildings >= 250 m2, kerb-side and roadside hub spots with three
+  bays (ramp foot 1.7 m out), walking-cost distances per goal (reward only). World physics:
+  a kerb next to a pavement is a wall (8.5 cm wheels) except kerb ramps within 1 m of a
+  crosswalk; a road edge with no pavement is passable; posts are walls, flat street items
+  and tree crowns are not; building footprints are walls.
+- **World** `rl_delivery/env_porter.py`: skid-steer bot (1.6 m/s forward, 0.6 back, 90 deg/s),
+  DT 0.25 s; tasks door / lobby / return (reverse into the bay facing out); pedestrians
+  walk pavements, strips and crosswalks, wait for green, stop in front of the bot; signals
+  90 s cycle (30 green, 6 flashing). Observation 118: goal (robot frame, distance, wanted
+  facing), own and goal position (map-normalised), heading, speed, battery, mode, time,
+  surface under it, 3 x 24 rays (walls; road + grass; crosswalks), nearest crossing +
+  signal, 4 nearest pedestrians. Action: speed, turn, hand-over. Reward: walking-cost
+  progress, -0.01/step, road -0.15/step, grass -0.03, red crossing -0.3, flashing -0.1,
+  bump -0.5, near a person -0.3 x closeness, hit -30 (ends), delivered / docked +30,
+  wrong hand-over -1, flat -20, 40 bumps = stuck -10, timeout -5.
+- **Baseline to beat** `rule_policy` (uses the distance map the bot never sees): 79 % at
+  30 m, about 60 % door / 45 % dock at 40-150 m on Sakuragaoka.
+- **Train** `python -m rl_delivery.train --brain porter --map OitaKosen --envs 16 --hours N`
+  (RecurrentPPO, LSTM 256; curriculum from 30 m, x1.3 when 70 % succeed, up to
+  `--dist-max` 800 m); `results/porter_progress.csv`, `checkpoints/porter/`, stop with
+  `results/STOP_porter`. Tests: `tests/test_env_porter.py`.
+- **Not yet:** cars on the road (red crossing is a penalty, no vehicle), slopes (top-down),
+  the hub-crew brain (in CARLA the lobby is simulated at the entrance: the buildings are solid).
+- **CARLA bridge (2026-11-27):** `delivery/porter_bridge.py` (`--policy-porter`, `tests/test_porter_bridge.py`;
+  failed legs leave a snapshot in `data/porter_debug/`). Two training/CARLA gaps fixed: (1) the real LMH-3
+  bays are 0.66 m apart (practice hub 1.0 m), so per-bay openings left solid ends and the bots circled the
+  hub (replay 0/18 docked); the bridge now opens the whole bay side as in training (18/18). (2) The trip-time
+  input was always 0 (`max_steps` 1e9); it now follows training (2.2 x 1.3 x straight line + 60 s, held at 1).
+  Stand-in test 5/8 -> 7/8 deliveries, 3/5 -> 6/7 docks. Long-term: train with the real bay spacing.
+  CARLA ブリッジ：実車ベイ間隔（0.66 m）との差と経過時間入力を修正。今後は実際の間隔で学習する。
+- **Porter v3 (2026-11-27 15:20 -> Mon 11-30):** training with the real hub. `PorterEnv(hub_geom="lmh3")`
+  builds the LMH-3 (3.25 x 1.48 m, bays 0.66 m apart, dock 0.31 m in, ramp foot 2.0 m out) on every hub spot;
+  `ped_yield` = share of pedestrians that stop / step aside (the rest walk on like CARLA's walkers). Both are
+  `train.py` flags (`--hub-geom`, `--ped-yield`) saved in the checkpoint JSON; the bridge paints the hub the way
+  the brain trained (`lmh3`: per-bay openings as in training; older brains: the full-side opening). The bridge
+  now moves the pod by exact training steps (0.25 s, wall test at the end point) and only interpolates the
+  pose at the sim rate: the 0.05 s wall tests made bots stick to kerbs and the dock (bridge bumps per trip
+  115 -> 13, v2 both legs 25 -> 55 % without walkers). New test `rl_delivery/research/porter_bridge_eval.py`
+  (same trips for every brain through the bridge at the real hub, CARLA-like walkers, `--native` = the same
+  trips in the practice world). Runs: research/exp/porter_v3 (lmh3) and porter_v3w (lmh3 + ped_yield 0.5),
+  both from v2 21.83 M at lr 1e-4; checks in results/porter_checks.md. `--paint lmh3` paints the real hub for
+  every brain: the full-side opening is an easier hub, so v2 is compared at the real hub (22:40: v2 both legs /
+  hits at walkers 4 = OitaKosen 38/25 %, Sakuragaoka 25/48 % there, against 42/18 and 57/28 % with its own painting).
+  ポーター v3：実車 LMH-3 ハブ（ベイ間隔 0.66 m）とよけない歩行者で再学習。ブリッジの移動を学習と同じ 0.25 s 刻みに。
+  `--paint lmh3` で全ての脳を実車ハブの壁で採点（側面全開の描き方は易しいため、v2 も実車ハブで比較する）。
+  **Result (Mon 11-30 05:35):** the winner is porter_v3w (50 % non-yielding pedestrians) run 20261129_072254
+  step 81,925,672, installed as `checkpoints/porter/step_081925672_v3.zip` (JSON: hub_geom lmh3, ped_yield 0.5,
+  ped_obs). Bridge test at the real hub, 40 trips, both legs / hits: walkers 4 = OitaKosen 50/22 %, Sakuragaoka
+  75/22 % (v2 38/25, 25/48; sum 125 vs 63; v2 with its own easier painting 42/18, 57/28 = 99); walkers 0 = 57/0,
+  70/0 (v2 38/0, 48/0); walkers 12 = 22/55, 25/68 (v2 12/55, 10/78). Lost legs (stuck / timeout) at walkers 0:
+  42/30 % (v2 62/52). Selection: walkers-4 sum without more hits than v2, over about 50 bridge-tested checkpoints of
+  both runs (the training score did not predict the bridge score). Runner-ups: v3w 052232/80,725,672 (120),
+  v3w 192238/84,525,672 (113), v3 062243/122,325,672 (110). Dense crowds (12 walkers) still cause most hits.
+  結果：50 % よけない歩行者で学習した v3w 81,925,672 を `step_081925672_v3.zip` として採用。実車ハブ・歩行者 4 人で
+  両区間成功 OitaKosen 50 %・Sakuragaoka 75 %（v2 は 38 %・25 %）、接触 22 %・22 %（v2 は 25 %・48 %）。
+  歩行者 12 人の混雑ではまだ接触が多い。
+- **Paper 2 results page (preliminary, 2026-11-26):** `/paper2` (header link "Paper 2 results"), data
+  from `rl_delivery/paper2_report.py` (`/rl/paper2/data`): the learning curve, evaluations of the
+  latest porter brain vs the rule on the same trips at 30-400 m (`--eval`, saved as
+  `research/paper2/eval_<time>.json`), the data sheet `research/paper2/paper2_results.csv`, and the
+  30-minute checks (`results/porter_checks.md`). The matched B baselines of Paper 2 come later.
+- **2026-11-26 17:25 fix (check at 3.5 M steps):** docking was learned (50-88 %) but door / lobby
+  stayed at 0 %: the bot reached the drop point (within 0.1 m) yet never pressed hand-over (a wrong
+  press cost -1 and nothing rewarded the pose, so the press output collapsed). Now: hand-over is
+  automatic after 1 s standing still in the pose (like docking; pressing still works), within
+  2.5 m the progress potential adds the facing error (POSE_W 1.5 m per pi), wrong press -0.2, pose
+  0.6 m / 40 deg. Resumed from the 3.5 M brain.
+- **2026-11-26 18:55 fix (10 M steps, 145 m):** success 42-62 % vs the rule 33 %, but pedestrian hits
+  rose to 12-38 % of trips; 12 replayed hits were all at full speed (1.6 m/s) with ~0.2 s of
+  near-miss before contact, mostly head-on on roadside strips. Added a cost within 2.5 m of a person
+  proportional to closeness x own speed (R_FAST_NEAR -0.4) and raised the hit to -50. Resumed.
+- **2026-11-26 19:25 fix (12 M steps, 188 m):** hits stayed at 12-46 % (the -0.4 near cost was still
+  smaller than the progress reward at full speed). Near cost -1.0; pedestrians now slow down and step
+  sideways (0.3 m per step, if there is room) when the bot comes at them within 2 m (people do this on
+  narrow paths; head-on meetings on 1.25 m roadside strips were otherwise unavoidable); training tests
+  36 trips instead of 24 (less noise). Resumed.
+- **2026-11-26 20:25 fix (16 M steps, 414 m):** success plateaued at 50-67 % (rule 17 %), hits 17-33 %
+  per trip; the bot did not slow near people at all (1.52 m/s within 2.5 m vs 1.41 overall). Added a
+  walking-pace rule (faster than 0.8 m/s within 2 m of a person: -1 per step, counted as fast_near_s)
+  and raised the hit to -100. Resumed.
+- **2026-11-26 21:25 change (20 M steps):** the bot still drove above walking pace on 94 % of steps
+  within 2 m of a person (encounters were only ~2.5 % of steps, a weak signal). Pedestrians 10 -> 20,
+  spawned within 30 m (was 45 m), respawned beyond 35 m. Evaluations from here on are in the busier
+  world (not comparable 1:1 with earlier rows). Resumed.
+- **2026-11-26 21:55:** with 20 pedestrians at 414 m success fell to 6-17 % (timeouts, stuck, twice the bumps). Rolled back to step_020029776 and restarted the curriculum at 150 m in the busier world.
+- **2026-11-26 22:55:** hits still 17-39 % at 150 m. Added optional pedestrian inputs (PorterEnv ped_obs, train --ped-obs: nearest distance, closing speed, time to contact, in-path; env_for() picks the right world for a checkpoint) and started a parallel fresh run porter_v2 (research/exp/porter_v2/, 8 envs) beside the main run.
+- **2026-11-27 00:20:** main run stopped (no gain at 150 m since 21.3 M steps, success 28-69 %, hits 17-44 %; checkpoints kept as fallback). porter_v2 (ped_obs) learning with ~0 % hits: resumed from its latest checkpoint with 16 envs (new run dir under research/exp/porter_v2/).
+- **2026-11-27 04:50:** porter_v2 reached 414 m but hits rose to 22-31 % per trip there; rolled back to step_017225672 (318 m, 78 % success, 8 % hits) with the curriculum capped at 318 m (--dist-max 318) to consolidate before the morning evaluation.
+- **2026-11-27 05:50:** porter_v2 collapsed at 19.8 M steps (success 50 % -> 3 % in one evaluation; timeouts and bumps up): rolled back to step_018625672 and resumed with learning rate 1e-4 (train_porter now applies --lr to a resumed model).
+- **2026-11-27 08:50 result:** head-to-head in the 20-pedestrian world (same 36 trips per length):
+  porter_v2 at 21.83 M steps (pedestrian inputs) succeeds 78 / 64 / 78 % at 150 / 300 / 414 m with
+  8 / 8 / 11 % pedestrian hits; the rule baseline 61 / 25 / 14 %; the old main brain (no pedestrian
+  inputs) 50 / 47 / 33 % with 42 / 31 / 58 % hits; v2's final 28.9 M checkpoint 69 / 75 / 67 %
+  (8 / 6 / 14 %). Kept v2 21.83 M as `checkpoints/porter/step_021825672_v2.zip` (dashboard, Paper 2).
+  Lessons: the hand-over must not be a separately rewarded press (automatic in pose); pedestrian
+  safety needed explicit distance / closing-speed / time-to-contact inputs, not only penalties;
+  PPO collapsed once at 19.8 M (rollback + lr 1e-4); trips beyond ~320 m raised hits again.

@@ -48,6 +48,7 @@ except IndexError:
 import carla
 import numpy as np
 import pygame
+import world_keys  # noqa: E402  (keys that act on the world / 世界のキー)
 from pygame.locals import K_ESCAPE, K_F11, K_q
 
 
@@ -449,6 +450,7 @@ def main():
     next_probe = 0.0
     hero = None
     map_name = None
+    map_world_id = None
 
     try:
         while True:
@@ -461,6 +463,7 @@ def main():
                 if event.type == pygame.QUIT:
                     return
                 if event.type == pygame.KEYDOWN:
+                    world_keys.handle_viewer(pygame, event)   # O overlay, C weather, F5 map / 世界のキー
                     if event.key in (K_ESCAPE, K_q):
                         return
                     if event.key == K_F11:
@@ -471,7 +474,13 @@ def main():
                 next_probe = now + probe_interval
                 try:
                     world = client.get_world()
-                    map_name = world.get_map().name.split('/')[-1]
+                    if world.id != map_world_id or map_name is None:
+                        # get_map() downloads and parses the whole OpenDRIVE (slow on the
+                        # big maps): ask only when the world changes (map switch)
+                        # get_map() は OpenDRIVE 全体を取得・解析する（大きいマップでは遅い）。
+                        # ワールドが変わった時（マップ切替）だけ問い合わせる
+                        map_name = world.get_map().name.split('/')[-1]
+                        map_world_id = world.id
                     hero = find_hero(world)
                 except Exception as exc:
                     if now - last_err_msg_ts > 2.0:

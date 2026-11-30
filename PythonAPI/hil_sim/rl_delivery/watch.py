@@ -11,6 +11,7 @@ and same wind, so checkpoints can be compared on one flight.
 ウォッチモード用に 1 エピソードを記録する（同じシードなら同じ経路と風）。
 """
 import argparse
+import glob
 import json
 import math
 import os
@@ -116,7 +117,10 @@ def record_nav(checkpoint, wind, seed, map_name="OitaKosen", dist=900.0):
         meta = path[:-4] + ".json"
         if os.path.exists(meta):
             with open(meta) as f:
-                env.curriculum_dist = float(json.load(f).get("dist", dist))
+                j = json.load(f)
+            env.curriculum_dist = float(j.get("dist", dist))
+            env.goal_route = bool(j.get("goal_route", False))   # trained with --goal-route / 迂回目標で学習
+            env.route_margin = j.get("route_margin")             # its corner margin (None = 1 m) / 角の余白
             obs, _ = env.reset(seed=seed)
     state, start = None, np.ones((1,), bool)
     start_p = env.drone.p.copy()
@@ -278,9 +282,80 @@ def record_paper1(method, world, scenario, day, ckpt_seed, map_name="OitaKosen")
             "checkpoint": "%s_%s_%s_d%d" % (name, world, scenario.split("_")[0], day)}
 
 
+def record_porter(checkpoint, seed, map_name, mode=None):
+    """One porter-bot trip (env_porter.py) for the dashboard: the surface around it,
+    the hub, the goal and every step (bot pose, nearby pedestrians, signal).
+    ``checkpoint`` latest | rule | a file in checkpoints/porter/. The map and trip
+    length come from the checkpoint's JSON (what it is training on).
+    ポーターの 1 回の走行を記録（地面・ハブ・目標・毎ステップの姿勢と歩行者）。"""
+    import base64
+    from rl_delivery.env_porter import PorterEnv, MODES, rule_policy, DT, HUB_L, HUB_W
+    ck_dir = os.path.join(CKPT, "porter")
+    model, name, dist = None, "rule", 60.0
+    if checkpoint != "rule":
+        path = checkpoint if os.path.isabs(checkpoint) else (
+            max(glob.glob(os.path.join(ck_dir, "step_*.zip")), key=os.path.getmtime) if checkpoint == "latest"
+            else os.path.join(ck_dir, os.path.basename(checkpoint)))
+        from sb3_contrib import RecurrentPPO
+        model = RecurrentPPO.load(path, device="cpu")
+        name = os.path.basename(path)
+        meta = path[:-4] + ".json"
+        if os.path.exists(meta):
+            with open(meta) as f:
+                m = json.load(f)
+            dist, map_name = float(m.get("dist", dist)), m.get("map", map_name)
+    from rl_delivery.env_porter import env_for
+    env = env_for(model, map_name, seed=seed, dist=dist)
+    mode = mode if mode in MODES else MODES[seed % 3]
+    obs, _ = env.reset(seed=seed, options={"mode": mode})
+    sp = env.spots[env.spot]
+    hub = env._rect(float(sp[0]), float(sp[1]), HUB_L, HUB_W, float(sp[2]))
+    frames, state, start = [], None, np.ones((1,), dtype=bool)
+    info = {}
+    while True:
+        if model is None:
+            act = rule_policy(env)
+        else:
+            act, state = model.predict(obs[None], state=state, episode_start=start, deterministic=True)
+            act = act[0]
+        start = np.zeros((1,), dtype=bool)
+        alive = env.peds[:, 4] > 0.5
+        near = [(round(float(p[0]), 2), round(float(p[1]), 2)) for p in env.peds[alive]
+                if math.hypot(p[0] - env.x, p[1] - env.y) < 30.0]
+        frames.append({"t": round(env.steps * DT, 2), "x": round(env.x, 2), "y": round(env.y, 2),
+                       "yaw": round(env.yaw, 3), "v": round(env.v, 2), "peds": near,
+                       "cell": env.cell(env.x, env.y), "hand": bool(act[2] > 0.5)})
+        obs, r, d, t, info = env.step(act)
+        if d or t:
+            break
+    frames.append({"t": round(env.steps * DT, 2), "x": round(env.x, 2), "y": round(env.y, 2), "yaw": round(env.yaw, 3),
+                   "v": round(env.v, 2), "peds": [], "cell": env.cell(env.x, env.y), "hand": False})
+    xs = [f["x"] for f in frames] + [env.end[0]] + [p[0] for p in hub]
+    ys = [f["y"] for f in frames] + [env.end[1]] + [p[1] for p in hub]
+    res = env.m["res"]
+    x0, y0 = min(xs) - 12, min(ys) - 12
+    i0, j0 = int((y0 - env.m["y0"]) / res), int((x0 - env.m["x0"]) / res)
+    i1, j1 = int((max(ys) + 12 - env.m["y0"]) / res), int((max(xs) + 12 - env.m["x0"]) / res)
+    i0, j0, i1, j1 = max(i0, 0), max(j0, 0), min(i1, env.m["ny"]), min(j1, env.m["nx"])
+    crop = np.ascontiguousarray(env.cls[i0:i1, j0:j1])
+    step = 1
+    while crop.shape[0] // step > 800 or crop.shape[1] // step > 800:
+        step += 1
+    crop = np.ascontiguousarray(crop[::step, ::step])
+    every = max(1, len(frames) // 1500)                      # at most ~1500 frames / 最大約 1500 枚
+    frames = frames[::every] + ([frames[-1]] if (len(frames) - 1) % every else [])
+    kpi = {k: (float(v) if isinstance(v, (int, float, np.floating)) else v) for k, v in info.items()}
+    return {"checkpoint": name, "map": map_name, "mode": mode, "seed": seed, "dist": dist, "frames": frames,
+            "crop": {"x0": env.m["x0"] + j0 * res, "y0": env.m["y0"] + i0 * res, "res": res * step,
+                     "w": int(crop.shape[1]), "h": int(crop.shape[0]),
+                     "data": base64.b64encode(crop.tobytes()).decode("ascii")},
+            "goal": [env.end[0], env.end[1]], "face": env.face, "foot": list(env.foot), "hub": hub, "kpi": kpi}
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--brain", default="flight", choices=["flight", "mission", "nav", "fleet", "drive", "paper1"])
+    ap.add_argument("--brain", default="flight", choices=["flight", "mission", "nav", "fleet", "drive", "paper1", "porter"])
+    ap.add_argument("--mode", default="", help="porter: door | lobby | return (default: by seed)")
     ap.add_argument("--method", default="B0", help="paper1: B0 | POD | B1 | B2 | B3 | B4 | B5")
     ap.add_argument("--world", default="v2", help="paper1: v1 | v2")
     ap.add_argument("--scenario", default="S1_normal", help="paper1 scenario")
@@ -303,6 +378,8 @@ def main():
         rec = record_mission(a.checkpoint, a.seed, a.map)
     elif a.brain == "nav":
         rec = record_nav(a.checkpoint, a.wind, a.seed, a.map)
+    elif a.brain == "porter":
+        rec = record_porter(a.checkpoint, a.seed, a.map, a.mode or None)
     else:
         rec = record_flight(a.checkpoint, a.wind, a.seed, a.map)
     os.makedirs(OUT, exist_ok=True)

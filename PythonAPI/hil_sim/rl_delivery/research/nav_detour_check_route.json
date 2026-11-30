@@ -1,0 +1,105 @@
+{
+ "step_069998320.zip": {
+  "carla_trips_30": {
+   "crash_nofly": 14,
+   "completed": 15,
+   "crash_obstacle": 1
+  },
+  "detour_32": {
+   "crash_nofly": 3,
+   "delivered_only": 4,
+   "completed": 20,
+   "crash_obstacle": 5
+  },
+  "normal_32": {
+   "completed": 25,
+   "crash_obstacle": 4,
+   "delivered_only": 3
+  }
+ },
+ "step_070298320.zip": {
+  "carla_trips_30": {
+   "crash_nofly": 12,
+   "completed": 9,
+   "crash_obstacle": 9
+  },
+  "detour_32": {
+   "delivered_only": 24,
+   "completed": 8
+  },
+  "normal_32": {
+   "delivered_only": 20,
+   "crash_obstacle": 2,
+   "completed": 10
+  }
+ },
+ "step_070698316.zip": {
+  "carla_trips_30": {
+   "crash_obstacle": 8,
+   "completed": 11,
+   "crash_nofly": 11
+  },
+  "detour_32": {
+   "completed": 22,
+   "delivered_only": 5,
+   "crash_obstacle": 2,
+   "crash_nofly": 3
+  },
+  "normal_32": {
+   "completed": 31,
+   "delivered_only": 1
+  }
+ },
+ "step_070998316.zip": {
+  "carla_trips_30": {
+   "crash_nofly": 9,
+   "completed": 14,
+   "crash_obstacle": 7
+  },
+  "detour_32": {
+   "completed": 18,
+   "delivered_only": 5,
+   "crash_obstacle": 4,
+   "crash_nofly": 5
+  },
+  "normal_32": {
+   "completed": 27,
+   "crash_obstacle": 5
+  }
+ },
+ "step_071498320.zip": {
+  "carla_trips_30": {
+   "crash_nofly": 8,
+   "crash_obstacle": 10,
+   "completed": 12
+  },
+  "detour_32": {
+   "completed": 19,
+   "delivered_only": 4,
+   "crash_obstacle": 9
+  },
+  "normal_32": {
+   "completed": 24,
+   "delivered_only": 4,
+   "crash_obstacle": 4
+  }
+ },
+ "step_072498316.zip": {
+  "carla_trips_30": {
+   "crash_nofly": 12,
+   "completed": 14,
+   "crash_obstacle": 4
+  },
+  "detour_32": {
+   "completed": 15,
+   "delivered_only": 8,
+   "crash_obstacle": 7,
+   "crash_nofly": 2
+  },
+  "normal_32": {
+   "completed": 18,
+   "delivered_only": 8,
+   "crash_obstacle": 6
+  }
+ }
+}

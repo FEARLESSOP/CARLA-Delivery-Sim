@@ -111,13 +111,15 @@ the terminal stops everything. The pipeline's output is on the page
 (`data/pipeline.log`). Every option has a `live` / `map switch` / `restart`
 tag; the list is `launch_options.py`.
 
-**Manual driving window** (Launch page → Driving, on by default; flag
-`--no-manual-control` turns it off): off = no car of yours and no driving
+**Play mode** (Launch page → Driving: Nothing / Manual driving (default) / Manual delivery / Free-roam
+drone; a saved on/off "Manual driving window" is migrated). Manual delivery: see "Playable delivery"
+below; Free-roam drone: see "Free-roam drone" below.
+Nothing (flag `--no-manual-control`) = no car of yours and no driving
 window. The CARLA window is the main view (Q / E follow the pods and drones),
 force feedback is not started, and the simulation runs until **Stop** on the
 dashboard (closing the CARLA window also ends it). Your-car and display
 options only apply with the window on.
-手動運転ウィンドウ（起動ページ → 運転、既定はオン）：オフにすると自分の車と運転
+プレイモード（起動ページ → 運転：なし / 手動運転（既定）/ 手動配送 / ドローン自由飛行）：「なし」では自分の車と運転
 ウィンドウを開かず、CARLA ウィンドウが主画面になります（Q / E でポッドやドローンを
 追従）。FFB は起動せず、ダッシュボードの停止で終了します。
 
@@ -466,6 +468,146 @@ the no-fly zones until you draw a zone for it. Details: `docs/DELIVERY.md`.
 設定 > 配送シミュレーション「CARLA ツールチップ」でオン／オフできます。
 
 ---
+
+## Playable delivery / 配送をプレイ
+
+Launch page → **Play mode = Manual delivery** (or `run_pipeline.py --no-manual-control --play-delivery`).
+You drive LastMile pod 1: follow the green guide ribbon to the stop, hold the brake to park (hand
+brake + jacks), launch the drone, fly it (Mode 2) to the parcel marker, drop the parcel and land back
+on the pod's deck. `play_delivery.py` is the session's main window (closing it ends the session; a
+crash restarts it); `delivery_sim.py --player-pod 1` moves the pod and the drone from your inputs
+(UDP 127.0.0.1:47800, `docs/PLAYER_PROTOCOL.md`). No force feedback in this mode. The window size is
+the Driving window option (720p / 1080p). `python play_delivery.py --selftest` draws the HUD from a
+fake state into `_out/play_delivery_selftest*.png` (no CARLA).
+
+起動ページで **プレイモード = 手動配送** を選ぶ（または `--no-manual-control --play-delivery`）。ポッド 1
+を運転し、緑のガイドに沿って停車地へ。ブレーキ長押しで駐車（ハンドブレーキ＋ジャッキ）、ドローンを発進
+させて（モード 2）荷物マーカーまで飛び、投下してポッドのデッキへ着陸します。`play_delivery.py` が主画面
+（閉じるとセッション終了、クラッシュ時は再起動）。この モードではフォースフィードバックなし。
+
+| Action / 操作 | Gamepad (Xbox layout) / ゲームパッド | Keyboard / キーボード |
+|---|---|---|
+| Pod: accelerate / アクセル | RT | W |
+| Pod: brake, hold to park / ブレーキ・長押しで駐車 | LT | S |
+| Pod: steer / 操舵 | left stick X / 左スティック左右 | A / D |
+| Pod: reverse on/off / リバース切替 | Y | R |
+| Drone: climb / descend / 上昇・下降 | left stick up / down / 左スティック上下 | W / S |
+| Drone: turn / 旋回 | left stick X / 左スティック左右 | A / D |
+| Drone: forward / back, left / right / 前後・左右 | right stick / 右スティック | arrows / 矢印キー |
+| Launch drone, parcel into locker / ドローン発進・ロッカーへ | A | Space |
+| Drop the parcel / 荷物を投下 | B | Enter |
+| Leave the stop / 出発 | X (or the throttle / またはアクセル) | L |
+| Camera chase / FPV / down / カメラ切替 | Back / View | C |
+| Help + live controller readout / ヘルプ・入力表示 | Start / Menu | H |
+| Full screen, quit / 全画面・終了 | – | F11, Esc |
+
+The keyboard keys can be changed on the dashboard's Keybinds page (group "Playable delivery"; the
+same key may mean one thing for the pod and another for the drone). The gamepad is the first joystick
+that is not the G923 / G29 wheel; SDL's GameController mapping is used when SDL knows it, else the
+Xbox 360 indices (table at the top of `play_delivery.py`).
+
+キーボードのキーはダッシュボードのキー割り当てページ（「配送プレイ」）で変更できます（同じキーをポッドと
+ドローンで別の操作に使えます）。ゲームパッドは G923 / G29 以外の最初のジョイスティックです。
+
+**Steam Controller setup (one time) / Steam コントローラーの設定（初回のみ）**
+
+1. Install Steam (`sudo apt install steam-installer`, or the .deb from store.steampowered.com) and
+   sign in. / Steam をインストールしてサインイン。
+2. Plug in the controller's receiver and switch the controller on. / レシーバーを挿して電源を入れる。
+3. Steam → Settings → Controller → **Desktop Layout = Gamepad** (otherwise Steam keeps the
+   mouse/keyboard emulation outside Steam games). / Steam → 設定 → コントローラー →
+   **デスクトップレイアウト = ゲームパッド**（そうしないと Steam のゲーム以外ではマウス/キーボードのまま）。
+4. Keep Steam running while playing. / プレイ中は Steam を起動したままにする。
+5. Check: a new joystick appears (`ls /dev/input/js*` shows one more, e.g. "Microsoft X-Box 360 pad"),
+   and in the play window Start / H shows the sticks and buttons moving. / 確認：新しいジョイスティック
+   が増え（`ls /dev/input/js*`）、プレイ画面の Start / H で軸とボタンが動く。
+
+
+## Free-roam drone / ドローン自由飛行
+
+Launch page → **Play mode = Free-roam drone** (or `run_pipeline.py --no-manual-control --play-drone`).
+You start in the air, about 30 m above the map's start (maps.json `start`, else a spawn point), and fly
+an FPV quad anywhere. `play_drone.py` is the session's main window (closing it ends the session; a
+crash restarts it, up to 3 times); traffic and the delivery pods run as configured; no force feedback.
+It is a passive client: it never ticks the world, and owns only its drone body
+(`static.prop.lmpdrone` + rotors) and one camera (role_name `hil_fpvdrone`, swept at start, destroyed
+on exit). `python play_drone.py --selftest` draws the OSD from a fake state into
+`_out/play_drone_selftest_{fpv,third,crash,help}.png` (no CARLA).
+
+起動ページで **プレイモード = ドローン自由飛行** を選ぶ（または `--no-manual-control --play-drone`）。
+マップの開始位置の約 30 m 上空から FPV ドローンを自由に操縦します。`play_drone.py` が主画面（閉じると
+セッション終了、クラッシュ時は最大 3 回再起動）。交通・配送ポッドは設定どおり、フォースフィードバックなし。
+ワールドは tick せず、自分の機体とカメラ（role_name `hil_fpvdrone`）だけを生成・破棄します。
+
+**Flight modes (LB) / フライトモード（LB）**
+
+- **ANGLE** (start, like a DJI drone): self-levelling; the right stick tilts the drone (max 30°) and so
+  sets the speed (up to 12 m/s); left stick up / down = climb / descend (±4 m/s), centred = altitude
+  hold; left stick X = turn (±120°/s). Centred sticks brake to a hover. /
+  **ANGLE**（開始時、DJI 風）：自動水平。右スティックで傾け（最大 30°）速度を決める（最大 12 m/s）。左スティック
+  上下で昇降（±4 m/s）、中央で高度保持。左右で旋回（±120°/s）。スティックを離すとブレーキしてホバリング。
+- **ACRO 3D**: no self-levelling; the sticks command rotation rates (Betaflight rates: RC rate 1.0,
+  super rate 0.7, expo 0.2 → 667°/s at full stick). Because a gamepad stick springs back, the
+  throttle is in **3D mode**: left stick centred = zero thrust, up = up to +2.5 g, down = reverse thrust
+  to −1.5 g (fly inverted). Hover is at about 42 % up. /
+  **ACRO 3D**：自動水平なし。スティックは回転速度（Betaflight レート：RC 1.0・スーパー 0.7・エクスポ 0.2 →
+  最大 667°/s）。ゲームパッドのスティックは中央に戻るため、スロットルは **3D モード**：中央で推力 0、上で
+  最大 +2.5 g、下で逆推力 −1.5 g（背面飛行）。ホバリングは上に約 42 %。
+
+**Cameras (RB) / カメラ（RB）**: FIRST PERSON = fixed to the body, 25° FPV uptilt, 120° lens, with a
+Betaflight-style OSD (horizon + pitch ladder drawn on the real horizon, flight mode, LQ, home arrow +
+distance, speed, altitude, 4S battery voltage with sag, mAh used, current, throttle %, armed timer,
+heading, blinking LOW BATTERY / LOW LQ warnings) over a light analogue-video look (noise that grows as
+the link weakens, scanlines, vignette; `--no-analog` turns it off). THIRD PERSON = a smooth chase camera
+behind and above, with mode, altitude, speed, battery and the tilt bubble. /
+一人称 = 機体に固定（上向き 25°、画角 120°）、Betaflight 風 OSD（実際の水平線に合わせた水平線とピッチ
+ラダー、モード、LQ、ホーム方向と距離、速度、高度、4S 電圧と電圧降下、mAh、電流、スロットル、タイマー、方位、
+警告の点滅）とアナログ映像風の効果。三人称 = 後方上から滑らかに追うカメラと簡易 HUD・傾き表示。
+
+**Physics / 物理**: 0.65 kg, thrust along the body's up axis (max 2.5 g), gravity, linear + quadratic drag
+(about 120 km/h flat out), rate and motor response lags, light gusty wind (`--wind`, m/s, 0 = calm), a
+4S 1500 mAh pack (16.8 V full, sag with current, about 5.5 min of hovering, LOW BATTERY below 20 %,
+thrust gone when empty). Each world tick (dt from the snapshot time) one `world.cast_ray` along the
+motion (a body radius ahead): a slow (< 4.5 m/s), level, downward touch lands; anything else is a crash:
+**CRASHED — press A to respawn** (the wreck drops to the ground). /
+0.65 kg、機体上方向の推力（最大 2.5 g）、重力、線形＋二次抗力（最高約 120 km/h）、応答遅れ、弱い突風
+（`--wind`）、4S 1500 mAh（満充電 16.8 V、電流で電圧降下、ホバリング約 5.5 分、20 % 未満で警告）。毎 tick
+移動方向へ `cast_ray` 1 本：遅く水平に下向きで触れれば着陸、それ以外は墜落（A で再スタート）。
+
+| Action / 操作 | Gamepad (Xbox layout) / ゲームパッド | Keyboard / キーボード |
+|---|---|---|
+| Throttle (ACRO 3D) or climb (ANGLE) / スロットル・昇降 | left stick up / down / 左スティック上下 | W / S (ACRO: stays where left / ACRO では位置が残る) |
+| Yaw / 旋回 | left stick X / 左スティック左右 | A / D |
+| Pitch / ピッチ（前後） | right stick Y / 右スティック上下 | ↑ / ↓ |
+| Roll / ロール（左右） | right stick X / 右スティック左右 | ← / → |
+| Flight mode ANGLE / ACRO 3D / フライトモード | LB | Q |
+| First / third person / 一人称・三人称 | RB | E |
+| Respawn in the air / 空中で再スタート | A (after a crash or landing / 墜落・着陸後), Back / View (any time / いつでも) | Space |
+| Help + live controller readout / ヘルプ・入力表示 | Start / Menu | H |
+| Full screen, quit / 全画面・終了 | – | F11, Esc |
+
+The keys are on the dashboard's Keybinds page (group "Free-roam drone"). The gamepad is found like in
+the playable delivery (first joystick that is not the G923; Steam Controller setup above). Options for
+a manual run: `--mode acro`, `--wind 0`, `--fpv-fov 130`, `--uptilt 35`, `--spawn x,y,z[,yaw]`,
+`--spawn-height 50`. Tests: `tests/test_play_drone.py`. /
+キーはダッシュボードのキー割り当て（「ドローン自由飛行」）で変更できます。ゲームパッドの検出は配送プレイと
+同じ（G923 以外の最初のジョイスティック。Steam コントローラーの設定は上記）。
+
+**Drone rates (dashboard) / ドローンのレート（ダッシュボード）**: Settings → **Drone rates** sets how the
+drone answers the sticks, live while you fly (play_drone.py re-reads `drone_rates.json` about once a
+second; the window shows "rates: <preset>"). Per axis (roll / pitch / yaw) Betaflight RC rate, super
+rate and expo with the max °/s and a live rate-curve chart; ACRO 3D throttle expo and max up / reverse
+thrust; ANGLE max tilt, speed, climb, yaw rate and braking; stick dead zone; FPV uptilt and lens.
+Presets (max °/s roll·pitch / yaw): Beginner 400 / 327, Betaflight default 667 / 667 (= the values
+above, the default), Freestyle 889 / 750, Racing 600 / 492 (near-linear), Cinematic 311 / 240,
+Snappy 1000 / 867; "Save as custom" keeps your own; "Reset to default". API `GET/POST
+/api/drone_rates`; maths and limits in `drone_rates.py`; tests `tests/test_drone_rates.py`.
+`--uptilt` / `--fpv-fov`, when given, override the camera values. /
+設定 → **ドローンのレート** で、スティックへの反応を飛行中にそのまま変更できます（`drone_rates.json` を約 1 秒
+ごとに再読込、画面に「rates: <プリセット>」）。軸ごとの Betaflight RC レート・スーパーレート・エクスポ（最大°/s と
+レートカーブ表示）、ACRO 3D のスロットルエクスポと最大推力・逆推力、ANGLE の最大傾斜・速度・昇降・旋回・ブレーキ、
+不感帯、FPV カメラの上向き角と画角。プリセット：初心者・Betaflight 既定（従来の値）・フリースタイル・レース・
+シネマティック・スナッピー。「カスタムとして保存」で自分の設定を保存、「既定値に戻す」で元に戻ります。
 
 ## Skid marks / スキッドマーク
 

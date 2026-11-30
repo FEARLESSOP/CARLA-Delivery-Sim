@@ -7,18 +7,25 @@ let info: LauncherInfo | null = null
 const subs = new Set<() => void>()
 let started = false
 
-async function tick() {
-  try { info = await launcherAPI.info() } catch { /* backend restarting */ }
+let busy = false               // one request at a time / 重ねて送らない
+async function poll(force: boolean) {
+  // a hidden tab skips the 1 s poll (it comes back on show); refreshSim
+  // after a button press always asks / 非表示のタブは取得しない（ボタン後は常に取得）
+  if (!force && (busy || (document.hidden && info))) return
+  busy = true
+  try { info = await launcherAPI.info() } catch { /* backend restarting */ } finally { busy = false }
   subs.forEach((f) => f())
 }
+const tick = () => poll(false)
 
 export function startSim(ms = 1000) {
   if (started) return
   started = true
   tick()
   window.setInterval(tick, ms)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick() })
 }
-export const refreshSim = tick
+export const refreshSim = () => poll(true)
 
 export function useSim(): LauncherInfo | null {
   return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => info)
