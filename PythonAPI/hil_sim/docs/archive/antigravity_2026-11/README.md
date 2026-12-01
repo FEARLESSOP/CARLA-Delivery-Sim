@@ -11,10 +11,10 @@ the training logs or the code; check before relying on any of them.
 
 | File / ファイル | What it is / 内容 |
 |---|---|
-| `CHAT_COMPLETE_ARCHIVE.md` | Antigravity's own ledger of its chat (was in the CARLA root) / チャット全記録（CARLA 直下にあった） |
-| `OITA_LAST_MILE_MASTER_PLAN.md` | Research plan: two papers, phases / 研究計画（論文 2 本・段階） |
-| `RL_DELIVERY_SPECIFICATION.md` | Theory/architecture spec of the RL delivery system / RL 配送の理論・構成仕様 |
-| `OVERNIGHT_LOG.md` | 30-minute training checks, Nov 11-12 (was in `rl_delivery/results/`) / 夜間学習チェック記録 |
+| [`CHAT_COMPLETE_ARCHIVE.md`](CHAT_COMPLETE_ARCHIVE.md) | Antigravity's own ledger of its chat (was in the CARLA root) / チャット全記録（CARLA 直下にあった） |
+| [`OITA_LAST_MILE_MASTER_PLAN.md`](OITA_LAST_MILE_MASTER_PLAN.md) | Research plan: two papers, phases / 研究計画（論文 2 本・段階） |
+| [`RL_DELIVERY_SPECIFICATION.md`](RL_DELIVERY_SPECIFICATION.md) | Theory/architecture spec of the RL delivery system / RL 配送の理論・構成仕様 |
+| [`OVERNIGHT_LOG.md`](OVERNIGHT_LOG.md) | 30-minute training checks, Nov 11-12 (was in `rl_delivery/results/`) / 夜間学習チェック記録 |
 
 ## Known mismatches (checked 2026-11-13) / 確認済みの食い違い
 

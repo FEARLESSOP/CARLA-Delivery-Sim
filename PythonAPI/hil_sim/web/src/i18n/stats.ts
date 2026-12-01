@@ -26,7 +26,7 @@ registerDict({
   st_more: 'Show {n} more', st_unknown_date: 'unknown date',
   // delivery runs card / 配送ランのカード
   dr_title: 'Delivery runs', dr_foot: 'data/delivery/<stamp>/: summary.json when a run ended cleanly, else counted from events.csv (live or stopped without a summary). Delivered = pod (face to face / locker) / drone. As of {t}.',
-  dr_mode_auto: 'Automatic', dr_mode_player: 'Manual delivery', dr_mode_paper1: 'Paper 1 CARLA test', dr_mode_p1: 'Paper 1 · seed {s} · {a}', dr_rule: 'sim\'s rule',
+  dr_mode_auto: 'Automatic', dr_mode_player: 'Manual delivery', dr_mode_paper1: 'Drone Recovery CARLA test', dr_mode_p1: 'Drone Recovery · seed {s} · {a}', dr_rule: 'sim\'s rule',
   dr_show_short: 'Show short runs', dr_hide_short: 'Hide short runs', dr_count: '{n} runs', dr_tot_deliv: 'Delivered', dr_drone: 'drone',
   dr_tot_time: 'Sim time', dr_pods: '{n} pods', dr_th_start: 'Started', dr_th_mode: 'Mode', dr_th_sim: 'Sim time',
   dr_th_deliv: 'Delivered (pod / drone)', dr_th_perh: 'Deliv/h', dr_th_failed: 'Failed', dr_th_wait: 'Order wait', dr_th_status: 'Record',
@@ -53,7 +53,7 @@ registerDict({
   st_total_km: '総走行距離', st_total_time: '総走行時間', st_total_crash: '総衝突回数',
   st_more: 'さらに {n} 件表示', st_unknown_date: '日付不明',
   dr_title: '配送ラン', dr_foot: 'data/delivery/<スタンプ>/：正常終了は summary.json、それ以外（実行中・要約なしで停止）は events.csv から集計。配達 = ポッド（対面・ロッカー）/ ドローン。{t} 時点。',
-  dr_mode_auto: '自動', dr_mode_player: '手動配送', dr_mode_paper1: 'Paper 1 CARLA 試験', dr_mode_p1: 'Paper 1・シード {s}・{a}', dr_rule: '既定ルール',
+  dr_mode_auto: '自動', dr_mode_player: '手動配送', dr_mode_paper1: 'ドローン回収 CARLA 試験', dr_mode_p1: 'ドローン回収・シード {s}・{a}', dr_rule: '既定ルール',
   dr_show_short: '短いランも表示', dr_hide_short: '短いランを隠す', dr_count: '{n} 件', dr_tot_deliv: '配達', dr_drone: 'ドローン',
   dr_tot_time: 'シム時間', dr_pods: 'ポッド {n} 台', dr_th_start: '開始', dr_th_mode: 'モード', dr_th_sim: 'シム時間',
   dr_th_deliv: '配達（ポッド / ドローン）', dr_th_perh: '配達/時', dr_th_failed: '失敗', dr_th_wait: '注文待ち', dr_th_status: '記録',

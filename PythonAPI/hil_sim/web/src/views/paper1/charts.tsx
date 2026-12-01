@@ -35,9 +35,9 @@ export function niceTicks(min: number, max: number, count = 5): number[] {
 export const fmtN = (v: number | null | undefined, d = 1, sign = false) =>
   v == null || !isFinite(v) ? '–' : `${sign && v > 0 ? '+' : ''}${v.toFixed(d)}`
 
-interface TipState { x: number; y: number; content: ReactNode }
+export interface TipState { x: number; y: number; content: ReactNode }
 
-function Tip({ tip, width }: { tip: TipState | null; width: number }) {
+export function Tip({ tip, width }: { tip: TipState | null; width: number }) {
   if (!tip) return null
   const left = Math.min(Math.max(8, tip.x + 14), Math.max(8, width - 260))
   return (
@@ -46,7 +46,7 @@ function Tip({ tip, width }: { tip: TipState | null; width: number }) {
   )
 }
 
-function rel(ev: React.PointerEvent, el: HTMLElement | null) {
+export function rel(ev: React.PointerEvent, el: HTMLElement | null) {
   const r = el?.getBoundingClientRect()
   return r ? { x: ev.clientX - r.left, y: ev.clientY - r.top } : { x: 0, y: 0 }
 }

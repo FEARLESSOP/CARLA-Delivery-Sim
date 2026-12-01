@@ -20,6 +20,7 @@ Control: roll, pitch, thrust, yaw rate (drone_dyn.py), 20 Hz.
 
 ドローン航法ブレイン：経路は与えず、センサーで建物・樹木・飛行禁止を避けて投下点へ。
 """
+import json
 import math
 import os
 
@@ -44,9 +45,34 @@ NEAR_BONUS, NEAR_SCALE = 25.0, 15.0   # extra pull in the last metres / 最後�
 CIRCLE_COST = 0.02        # per (m/s sideways round the drop) per step / 周回のコスト       # Japan's drone ceiling above ground (航空法) / 飛行高度の上限
 
 
+def heights_variant(v=None):
+    """The height-map variant in use: ``v``, else HIL_NAV_HEIGHTS (e.g. "1m": the 1 m grid
+    <Map>_heights_1m.npz from prepare_heights --cell 1), else "" = the 2 m grid.
+    使う高さ地図の種類（既定は 2 m 格子）。"""
+    if v is None:
+        v = os.environ.get("HIL_NAV_HEIGHTS", "")
+    return str(v or "")
+
+
+def ray_samples(cell):
+    """Distances sampled along each obstacle ray: every 2 m (the 2 m grid, unchanged), or every
+    cell on a finer grid so a 1 m post is not stepped over. / レイの標本間隔（細かい格子では 1 セルごと）"""
+    step = min(2.0, float(cell))
+    return np.arange(step, RANGE + 1e-9, step)
+
+
 class Heights(object):
-    def __init__(self, map_name):
-        h = np.load(os.path.join(HERE, "maps", map_name + "_heights.npz"))
+    def __init__(self, map_name, variant=None):
+        self.variant = heights_variant(variant)
+        path = os.path.join(HERE, "maps", map_name + "_heights%s.npz" % ("_" + self.variant if self.variant else ""))
+        if self.variant and not os.path.exists(path):
+            # a brain set to a finer grid flown on a map that has none yet (only OitaKosen has a 1 m grid,
+            # 2026-12-01): the map's 2 m grid instead of a crash / 細かい格子が無い地図では 2 m 格子を使う
+            print("[Heights] %s has no %s height map: using the 2 m grid / %s の高さ地図が無いため 2 m 格子を使う"
+                  % (map_name, self.variant, self.variant), flush=True)
+            self.variant = ""
+            path = os.path.join(HERE, "maps", map_name + "_heights.npz")
+        h = np.load(path)
         self.x0, self.y0, self.c = float(h["x0"]), float(h["y0"]), float(h["cell"])
         self.ground, self.top = h["ground"], h["top"]
         self.nx, self.ny = self.top.shape
@@ -402,7 +428,7 @@ class NavEnv(gym.Env):
         self.rng = np.random.default_rng(seed)
         ang = np.arange(RAYS) * 2 * math.pi / RAYS
         self.ray_dirs = np.stack([np.cos(ang), np.sin(ang)], 1)
-        self.ray_d = np.linspace(2.0, RANGE, 20)
+        self.ray_d = ray_samples(self.H.c)
         ang8 = np.arange(NOFLY_DIRS) * 2 * math.pi / NOFLY_DIRS
         self.nf_dirs = np.stack([np.cos(ang8), np.sin(ang8)], 1)
         n_obs = 3 + 3 + 3 + 2 + 2 + 3 + RAYS + 8 + NOFLY_DIRS + 4 + 1 + 1
@@ -534,6 +560,58 @@ class NavEnv(gym.Env):
                     return start.copy(), drop, meet.copy(), z
         raise RuntimeError("no trip found / 経路が見つからない")
 
+    # -- CARLA-style missions (opt-in, 2026-11-30) / CARLA 型の任務（任意）
+    # carla_share of the trips are set up like delivery_sim's RLMission: the brain takes over after
+    # the scripted vertical climb (clear of everything within CLIMB_R m, + CLIMB_M m), flies to the
+    # drop hover point, then to a hover point high over the meeting point, where "arrived" is
+    # CARLA's rule (within MEET_R m, MEET_CLEAR m above everything below) and the sim lands it.
+    # Half of them are CARLA's own recorded trips (carla_trip_file: trips.jsonl lines from
+    # delivery_sim --nav-record; never the benchmark runs), half generated the same way. A world
+    # change (which trips are practised), not steering. / 一部の練習を CARLA の任務と同じ形にする
+    CLIMB_R, CLIMB_M = 15.0, 6.0
+    MEET_R, MEET_CLEAR = 8.0, 3.0
+
+    def _top_near(self, x, y, r):
+        xs = x + np.linspace(-r, r, 13)
+        ys = y + np.linspace(-r, r, 13)
+        X, Y = np.meshgrid(xs, ys)
+        return float(np.max(self.H.top_at(X, Y)))
+
+    def _carla_trips(self):
+        if not hasattr(self, "_ctrips"):
+            self._ctrips = []
+            for fp in str(getattr(self, "carla_trip_file", "") or "").split(","):
+                if fp and os.path.exists(fp):
+                    with open(fp) as f:
+                        self._ctrips += [json.loads(l) for l in f if l.strip()]
+        return self._ctrips
+
+    def _carla_style(self, start, drop, meet):
+        """(start xyz after the scripted climb, drop goal, meet goal) of a CARLA-style trip, from a
+        recorded trip (jittered) or from a generated one. / CARLA 型の開始点・投下目標・合流目標"""
+        trips = self._carla_trips()
+        if trips and self.rng.random() < 0.5:
+            t = trips[int(self.rng.integers(len(trips)))]
+            j = lambda: self.rng.uniform(-2.0, 2.0)
+            # the practice world is in CARLA's own frame (x east, y south), as the trips / 同じ座標系
+            sx, sy = t["start"][0] + j(), t["start"][1] + j()
+            hx, hy = t["hover"][0], t["hover"][1]
+            mx, my, mz = t["meet"][0] + j(), t["meet"][1] + j(), t["meet_z"]
+            # the start needs no open sky (the scripted climb clears it, as in CARLA); the drop
+            # goal is 7 m over the map's ground there, as the bridge sets it (RLNavFlight)
+            # 投下目標は地面から 7 m（ブリッジと同じ）
+            drop_goal = np.array([hx, hy, float(self.H.ground_at(hx, hy)) + 7.0])
+        else:
+            sx, sy = start
+            gm = float(self.H.ground_at(meet[0], meet[1]))
+            mx, my = meet
+            mz = max(self._top_near(mx, my, 15.0) + 10.0, gm + self.rng.uniform(25.0, 45.0))
+            gd = float(self.H.ground_at(drop[0], drop[1]))
+            drop_goal = np.array([drop[0], drop[1], gd + 7.0])
+        g0 = float(self.H.ground_at(sx, sy))
+        sz = max(g0 + 2.6 + 5.0, self._top_near(sx, sy, self.CLIMB_R) + self.CLIMB_M)
+        return np.array([sx, sy, sz]), drop_goal, np.array([mx, my, mz])
+
     def _update_goal(self):
         """The goal of the current leg: the drop hover point, then the pod roof.
         No descent profile (2026-11-13: the goal-height cone of 11-11 was a
@@ -548,12 +626,23 @@ class NavEnv(gym.Env):
             self.rng = np.random.default_rng(seed)
         self.max_dist = float(getattr(self, "curriculum_dist", 600.0))
         start, drop, meet, self.zone = self._pick()
-        g0 = float(self.H.ground_at(start[0], start[1]))
-        self.drone = Drone([start[0], start[1], g0 + 2.6])            # on the pod roof / ポッド屋根
-        gd = float(self.H.ground_at(drop[0], drop[1]))
-        self.drop_goal = np.array([drop[0], drop[1], gd + 7.0])          # hover to lower the parcel / 投下ホバー
-        gm = float(self.H.ground_at(meet[0], meet[1]))
-        self.meet_goal = np.array([meet[0], meet[1], gm + PAD_Z])         # land on the pod / ポッドに着陸
+        cs = None
+        if float(getattr(self, "carla_share", 0.0) or 0.0) > 0.0 and self.rng.random() < float(self.carla_share):
+            cs = self._carla_style(start, drop, meet)
+        self.carla_mode = cs is not None
+        if cs is not None:
+            s0, self.drop_goal, self.meet_goal = cs
+            self.drone = Drone(list(s0))                                   # after the scripted climb / 垂直離陸後
+            g0 = float(self.H.ground_at(s0[0], s0[1]))
+            gd = float(self.H.ground_at(self.drop_goal[0], self.drop_goal[1]))
+            gm = float(self.H.ground_at(self.meet_goal[0], self.meet_goal[1]))
+        else:
+            g0 = float(self.H.ground_at(start[0], start[1]))
+            self.drone = Drone([start[0], start[1], g0 + 2.6])            # on the pod roof / ポッド屋根
+            gd = float(self.H.ground_at(drop[0], drop[1]))
+            self.drop_goal = np.array([drop[0], drop[1], gd + 7.0])          # hover to lower the parcel / 投下ホバー
+            gm = float(self.H.ground_at(meet[0], meet[1]))
+            self.meet_goal = np.array([meet[0], meet[1], gm + PAD_Z])         # land on the pod / ポッドに着陸
         self.g0, self.gd, self.gm = g0, gd, gm
         self.phase = 0                                                     # 0 to the drop, 1 to the pod
         self._update_goal()
@@ -648,12 +737,19 @@ class NavEnv(gym.Env):
         hd_drop = float(np.linalg.norm(self.drop_goal[:2] - dr.p[:2]))
         tilt_deg = max(abs(dr.roll), abs(dr.pitch)) * 180.0 / math.pi
         # touchdown on the pod roof: within 1.3 m of centre, sinking < 1.5 m/s, drifting < 1.2 m/s, tilt <= 12 deg
-        landed = (self.phase == 1 and hd_meet < 1.3 and dr.p[2] - self.meet_goal[2] < 0.6
-                  and dr.v[2] > -1.5 and float(np.linalg.norm(dr.v[:2])) < 1.2
-                  and tilt_deg <= 12.0)
+        if getattr(self, "carla_mode", False):
+            # CARLA's "at the meeting point": close and safely clear of everything below (the sim
+            # then lands it) / CARLA の合流判定（近く、下の全てから十分上）
+            landed = (self.phase == 1 and hd_meet < self.MEET_R
+                      and dr.p[2] > self._top_near(dr.p[0], dr.p[1], 3.0) + self.MEET_CLEAR)
+        else:
+            landed = (self.phase == 1 and hd_meet < 1.3 and dr.p[2] - self.meet_goal[2] < 0.6
+                      and dr.v[2] > -1.5 and float(np.linalg.norm(dr.v[:2])) < 1.2
+                      and tilt_deg <= 12.0)
         if landed:
             pass
-        elif self.phase == 1 and hd_meet < 1.6 and dr.p[2] < self.meet_goal[2] + 0.3:
+        elif self.phase == 1 and not getattr(self, "carla_mode", False) and hd_meet < 1.6 \
+                and dr.p[2] < self.meet_goal[2] + 0.3:
             self.stats["crash"] = "pod"                                 # hit the pod or hard slammed / ポッドに衝突
         elif dr.p[2] < top + 0.2 and self.n > 10:
             self.stats["crash"] = "obstacle" if top > float(self.H.ground_at(dr.p[0], dr.p[1])) + 0.5 else "ground"

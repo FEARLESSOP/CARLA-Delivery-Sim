@@ -91,7 +91,7 @@ def main():
     road_fly = road
     if meta.get("layer_elevation") and D is None:
         import flyover
-        FO = flyover.Flyovers(L)
+        FO = flyover.Flyovers(L, clean=bool(_build.road_style(meta.get("name"), "flyover_clean")))
         if FO.decks:
             road_fly = road.difference(FO.footprint.buffer(0.3))
             print(FO.summary())

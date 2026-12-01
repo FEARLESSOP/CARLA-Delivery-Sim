@@ -233,6 +233,10 @@ def main():
     from core_merge import core_rect
     cls = MJ.road_classes(sections, x["way"], L.osm.ways, core_rect(L.meta))
     paint = None if a.no_mesh else Paint(out)
+    # missing-line tests count the flyover decks' paint too (Road_MarkingDeck): under a deck
+    # the raised road's ground copy is no longer drawn (flyover.ground_cut, 2026-12-01)
+    # 線の欠落の判定は高架の標示も数える（高架下の地上の写しは描かない）
+    paint_lines = None if a.no_mesh else Paint(out, ("Road_Marking", "Road_MarkingDeck"))
     mp = os.path.join(out, "markings.pkl")
     if os.path.exists(mp):
         elements = pickle.load(open(mp, "rb"))["elements"]
@@ -474,7 +478,7 @@ def main():
                 o = MJ.offset(kedge, (1.0 if lh else -1.0) * 0.1)
                 if o is not None and o.length > 2.0:
                     pts = [o.interpolate(t, normalized=True) for t in np.linspace(0.1, 0.9, 7)]
-                    hits = paint.hits([(p.x, p.y) for p in pts])
+                    hits = paint_lines.hits([(p.x, p.y) for p in pts])
                     if hits.sum() < 3:
                         bad("edge missing", pts[3].coords[0], "edge line missing on a class-%d section (%d/7 samples)"
                             % (c, hits.sum()), road=key[0], section=key[1])
@@ -498,7 +502,7 @@ def main():
                     continue
                 probes = [ce.interpolate(t, normalized=True) for t in np.linspace(0.1, 0.9, 12)]
                 xy = [(p.x, p.y) for p in probes]
-                hits = paint.hits(xy, "w") | paint.hits(xy, "y")
+                hits = paint_lines.hits(xy, "w") | paint_lines.hits(xy, "y")
                 if hits.sum() < 3:
                     bad("centre missing", probes[6].coords[0], "centre line missing on a two-way class-%d section "
                         "%.1f m wide (%d/12 samples)" % (c, width, hits.sum()), road=key[0], section=key[1])

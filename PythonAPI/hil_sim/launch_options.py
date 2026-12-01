@@ -137,6 +137,12 @@ SCHEMA = [
     {"key": "sim_fps", "flag": "--sim-fps", "type": "int", "default": 30, "min": 20, "max": 144,
      "group": "display", "label": "Simulation rate", "help": "CARLA frames (simulation steps) per second, "
      "kept in real time; if the PC cannot keep up, the world runs slower than real time", "live": "restart"},
+    # fast-forward: the same simulated steps with less sleep between them, so physics and
+    # recorded data are unchanged (generate_traffic.py --sim-speed) / 早送り（物理・データは不変）
+    {"key": "sim_speed", "flag": "--sim-speed", "type": "float", "default": 1.0, "min": 0, "max": 8,
+     "group": "display", "label": "Fast-forward", "help": "simulated time per real second: 1 = real time, "
+     "4 = four times faster (the windows play like a sped-up film), 0 = as fast as the PC can; each step "
+     "is the same, so physics and recorded data do not change; not for driving yourself", "live": "restart"},
     {"key": "sensor_viewer", "flag": "--no-sensor-viewer", "type": "nbool", "default": False,
      "group": "display", "label": "Sensor viewer", "help": "camera / LiDAR / depth window", "live": "live"},
     # advanced / 詳細

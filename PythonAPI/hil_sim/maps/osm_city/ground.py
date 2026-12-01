@@ -368,12 +368,30 @@ class Ground(object):
             m.zfun, m.dense = self.drape.z, DENSE
         return m
 
+    @property
+    def cw_drawn(self):
+        """The carriageway as drawn: less the ground cut under flyover decks (the grass
+        base fills it). Cut once for the whole map (per-tile cuts left seam slivers).
+        描かれる車道（高架下の切り取りを除く）。"""
+        cut = getattr(self, "ground_cut", None)
+        if cut is None or cut.is_empty:
+            return self.L.carriageway
+        if getattr(self, "_cw_drawn", None) is None:
+            self._cw_drawn = self.L.carriageway.difference(cut)
+        return self._cw_drawn
+
     def build(self, tile):
         """All ground meshes of one tile: {object name: Mesh}. / タイル内の地面メッシュ。"""
         L = self.L
         Mesh = self.mesh
         T = lambda g: g.intersection(tile) if not g.is_empty else g
         out = {}
+        # flat maps with flyovers: no ground copy of a raised road under its deck
+        # (build.py sets it from flyover.ground_cut) / 高架の下に地上の路面を描かない
+        cut = getattr(self, "ground_cut", None)
+        cut = cut.intersection(tile.buffer(1.0)) if cut is not None and not cut.is_empty else None
+        if cut is not None and cut.is_empty:
+            cut = None
         road = Mesh()
         if self.drape is not None:
             road.dense = ROAD_DENSE
@@ -383,9 +401,13 @@ class Ground(object):
                 sel = faces[shapely.intersects(faces, tile)] if len(faces) else faces
                 if len(sel):
                     parts = shapely.get_parts(shapely.intersection(sel, tile))
+                    if cut is not None:
+                        parts = shapely.get_parts(shapely.difference(parts, cut))
+                        parts = parts[~shapely.is_empty(parts)]
                     road.flat(mat, shapely.geometrycollections(parts), 0.0, uv_scale=5.0)
         else:
-            road.flat("asphalt", T(L.carriageway), 0.0, uv_scale=6.0)
+            road.flat("asphalt", T(L.carriageway) if cut is None else T(L.carriageway).difference(cut),
+                      0.0, uv_scale=6.0)
         out["Road_Road"] = road
 
         kmat, fmat, fuv = ("kerb_jp", "kerb_face_jp", 1.2) if self.jp else \
@@ -399,6 +421,8 @@ class Ground(object):
         a, b, mid = self.face
         x0, y0, x1, y1 = tile.bounds
         sel = (mid[:, 0] >= x0) & (mid[:, 0] < x1) & (mid[:, 1] >= y0) & (mid[:, 1] < y1)
+        if cut is not None and sel.any():
+            sel &= ~shapely.contains_xy(cut, mid[:, 0], mid[:, 1])
         if self.drape is not None:
             # hilly maps: the face is cut to the tile and takes its heights from the built
             # kerb top and road beside it (Drape sampled at the face's own points stood up
@@ -428,6 +452,8 @@ class Ground(object):
             (("line_white_sg", "line_yellow_sg") if self.sg else ("paint_white", "paint_yellow"))
         on_road = RoadSurface(road) if self.drape is not None else None
         for g, col in self.marks:
+            if cut is not None and g.intersects(tile):
+                g = g.difference(cut)
             if g.intersects(tile):
                 if on_road is not None:
                     # draped: the paint is cut from the road's own triangles, so it
@@ -487,9 +513,9 @@ class Ground(object):
                 # (PasirRisTampines medians); cut per tile / 大きな地図: 島・中央分離帯の下に芝の下地を張らない
                 # (cut globally first, as below: cutting the tile's own pieces left grass
                 # slivers over the carriageway at tile seams) / 先に全体で切る（タイル境界の細片）
-                base = T(L.bounds.difference(L.carriageway).difference(L.pools)).difference(T(L.islands))
+                base = T(L.bounds.difference(self.cw_drawn).difference(L.pools)).difference(T(L.islands))
             else:
-                base = T(L.bounds.difference(L.carriageway).difference(L.pools))
+                base = T(L.bounds.difference(self.cw_drawn).difference(L.pools))
             grass.flat("grass", base, BASE_Z, uv_scale=4.0)
         else:
             # draped: the grass only where no other surface is, at their height --
@@ -515,6 +541,11 @@ class Ground(object):
                 cy0 = ty0 if ty0 > oy0 + 1 else -1e6
                 cy1 = ty1 if ty1 < oy1 - 1 else 1e6
                 mine = mine.union(q.intersection(box(cx0, cy0, cx1, cy1)))
+            clip = getattr(self, "apron_clip", None)
+            if clip is not None:
+                # maps.json "backdrop": the apron ends where the hills begin (backdrop.py)
+                # 山並みの麓で外周地面を切る
+                mine = mine.intersection(clip)
             if self.drape is not None:
                 # far beyond the map: its edge cut to meet the draped ground, the
                 # rest on a 50 m grid. One fan of 1.5 km x 2.5 m slivers from the

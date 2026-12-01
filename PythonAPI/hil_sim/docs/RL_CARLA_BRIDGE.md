@@ -112,6 +112,13 @@ or stopping CARLA stops the user's demo: **always ask the user first**.
     (`rl_delivery/maps/<Map>_heights.npz`, matches CARLA's ground within
     0.15 m) or from CARLA ray casts (`world.cast_ray`); start with the height
     map (identical to training), then compare against ray casts.
+  - Which height map: the checkpoint JSON's `heights` (`""` = the 2 m grid, `"1m"` = `<Map>_heights_1m.npz`;
+    override `HIL_NAV_HEIGHTS`). Since 2026-12-01 the default brain `step_070498324` flies on the **1 m grid**
+    (user's choice after the live test: 88.2 % completed vs 84.2 % on the 2 m grid, `rl_delivery/results/nav_hd_overnight.md`);
+    a map with no 1 m grid (all but OitaKosen) falls back to its 2 m grid with a note (`env_nav.Heights`,
+    `tests/test_nav_heights_fallback.py`). Original JSON kept as `step_070498324.json.bak-2m-20261201`.
+    / 高さ地図はチェックポイント JSON の `heights` で選ぶ。2026-12-01 から既定の脳は 1 m 格子を使う（実 CARLA で
+    88.2 % 対 2 m 格子 84.2 %）。1 m 格子の無い地図（OitaKosen 以外）は 2 m 格子に戻る。
   - Goal: the drop = the order's delivery point at 7 m above the ground; the
     pod roof = the pod vehicle's live position, 2.6 m up (the pod may move:
     the brain was trained with a parked pod, so the fleet side should keep the
@@ -199,3 +206,31 @@ or stopping CARLA stops the user's demo: **always ask the user first**.
 3. Fleet bridge (dispatcher replaced, standby swaps / recovery in the sim)
    -> test.
 4. All three together -> KPI comparison against the rule fleet.
+
+## 7. Recording nav-brain flights in CARLA (2026-11-30)
+
+- `delivery_sim.py --nav-record <dir>` (`delivery/nav_record.py`) writes every RL drone flight:
+  `trips.jsonl` (start, drop, meeting point, seed), `flights.csv` (outcome, times, battery,
+  path, clearances), `steps/<id>.npz` (inputs, actions, pose every 0.05 s; CARLA rays at 1 Hz).
+  `rl_delivery/research/nav_carla_compare.py <dir> --replay` re-flies the trips in the practice
+  world with the same seeds and compares.
+- **Fixed 0.05 s steps.** `RLNavFlight.update` banks the elapsed time and always steps the
+  brain and its dynamics exactly `TRAIN_DT` (as in training and the replay). Before, a 30 Hz
+  client stepped 0.033 s and a slower one 0.05 s, so the data depended on the loop rate;
+  `tests/test_nav_record.py` checks that 10 / 30 / 47 Hz loops fly the same flight.
+  Flights recorded before this (folders `*_wind0`, `*_wind0b`, `*_wind0c`) used the old steps.
+- **Fast-forward** (launch option "Fast-forward" / `run_pipeline.py --sim-speed N`,
+  `generate_traffic.py --sim-speed`): the same 1/`--sim-fps` s steps with less sleep between
+  them; physics and the recorded flights are unchanged. On OitaKosen with 6 pods the server
+  reaches ~70-100 Hz (2.3-3.4x). The passive delivery sim may skip ticks then (pod steering
+  decides less often; drone flights are unaffected by the fixed steps). Not for driving.
+- Data-collection settings used: `--drone-prob 1.0 --ev-chargers 6 --pod-drain-km 2
+  --pod-idle-drain 0.005 --pod-start-min 80` (pods neither strand nor wait for chargers).
+
+### 7. CARLA での航法脳の飛行記録（日本語）
+- `--nav-record` で全飛行を記録（trips / flights / steps）。`nav_carla_compare.py --replay` で
+  練習世界に同じ乱数で再飛行し比較する。
+- **0.05 s 固定刻み**: 経過時間を貯めて常に学習時と同じ 0.05 s で進める（以前は 30 Hz で
+  0.033 s、遅いループで 0.05 s となり、データがループ速度に依存していた）。
+- **早送り**（起動オプション「早送り」/ `--sim-speed`）: ステップは同じで待ち時間だけ短縮。
+  物理と記録データは変わらない。6 台で約 2.3〜3.4 倍。運転には使わない。

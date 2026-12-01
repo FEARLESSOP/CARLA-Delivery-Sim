@@ -4,11 +4,12 @@ import { registerDict } from '@/lib/i18n'
 
 registerDict(
   {
-    p2r_title: 'Paper 2 results (preliminary)',
+    p2r_title: 'MiniPod Sidewalk Routing results (preliminary)',
     p2r_sub: 'Sidewalk porter bots of the LMH-3 hub: the pure-RL driving brain (finds its own way from the goal alone, door drop, lobby, return and reverse into its bay) against the rule baseline. The matched B baselines come later. Read from the local research folder; nothing leaves this computer.',
     p2r_back: 'Dashboard', p2r_updated: 'updated {t}', p2r_loading: 'Loading the results…', p2r_error: 'Could not read the results: {e}',
-    p2r_open: 'Paper 2 results ↗', p2r_open_title: 'Open the Paper 2 (porter bots) results in a new tab',
+    p2r_open: 'MiniPod Sidewalk Routing ↗', p2r_open_title: 'Open the MiniPod Sidewalk Routing results (formerly Paper 2, porter bots) in a new tab',
     p2r_h_success: 'Latest test success', p2r_h_rule: 'Rule baseline, same trips', p2r_h_dist: 'Curriculum trip length', p2r_h_steps: 'Training steps',
+    p2r_view: 'View', p2r_view_explore: 'Interactive explorer',
     p2r_training: 'training', p2r_idle: 'not training',
     p2r_s_curve: 'Learning curve', p2r_s_curve_n: 'Fixed test trips every 100 000 steps at the current curriculum length (a third door drop, lobby, return + dock). The rule baseline uses the walking-distance map the brain never sees.',
     p2r_curve_measure: 'Measure', p2r_c_success: 'Success %', p2r_c_jobs: 'Success by job %', p2r_c_safety: 'Safety (hits %, road s, red s)', p2r_c_dist: 'Trip length (m)',
@@ -23,11 +24,12 @@ registerDict(
     p2r_m_rl: 'Porter RL', p2r_m_rule: 'Rule baseline',
   },
   {
-    p2r_title: 'Paper 2 結果（暫定）',
+    p2r_title: 'ミニポッド歩道ルーティング 結果（暫定）',
     p2r_sub: 'LMH-3 ハブの歩道ポーター：純粋 RL の走行ブレイン（目標だけで自分で経路を探す・玄関前・ロビー・帰還してベイに後退入庫）とルール基準の比較。B 基準は後日。ローカルの研究フォルダから読み込み、外部には送信しません。',
     p2r_back: 'ダッシュボード', p2r_updated: '更新 {t}', p2r_loading: '結果を読み込み中…', p2r_error: '結果を読めませんでした：{e}',
-    p2r_open: 'Paper 2 結果 ↗', p2r_open_title: 'Paper 2（ポーター）の結果を新しいタブで開く',
+    p2r_open: 'ミニポッド歩道ルーティング ↗', p2r_open_title: 'ミニポッド歩道ルーティング（旧 Paper 2、ポーター）の結果を新しいタブで開く',
     p2r_h_success: '最新の試験成功率', p2r_h_rule: 'ルール基準（同じ試験）', p2r_h_dist: 'カリキュラムの距離', p2r_h_steps: '学習ステップ',
+    p2r_view: '表示', p2r_view_explore: '対話的な表示',
     p2r_training: '学習中', p2r_idle: '停止中',
     p2r_s_curve: '学習曲線', p2r_s_curve_n: '10 万ステップごとに現在の距離で固定の試験（玄関前・ロビー・帰還＋入庫を 1/3 ずつ）。ルール基準はブレインが見ない距離マップを使う。',
     p2r_curve_measure: '指標', p2r_c_success: '成功率 %', p2r_c_jobs: '仕事別の成功率 %', p2r_c_safety: '安全（接触 %・車道 s・赤信号 s）', p2r_c_dist: '距離（m）',

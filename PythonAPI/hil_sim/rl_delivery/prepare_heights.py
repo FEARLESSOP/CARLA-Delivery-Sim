@@ -52,12 +52,17 @@ def tri_points(V, I, spacing=0.7):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--map", default="OitaKosen")
+    ap.add_argument("--cell", type=float, default=CELL,
+                    help="grid cell in m (default 2); a finer grid is written as <Map>_heights_<cell>m.npz, "
+                         "the 2 m file stays (env_nav.Heights variant, HIL_NAV_HEIGHTS / checkpoint 'heights') "
+                         "/ 格子の大きさ（細かい格子は別ファイル）")
     a = ap.parse_args()
+    cell = float(a.cell)
     mdir = os.path.join(HIL, "maps", "build", a.map, "meshes")
     with open(os.path.join(HERE, "maps", a.map + ".json")) as f:
         bounds = json.load(f)["bounds"]
     x0, y0 = bounds[0] - 60, bounds[1] - 60
-    nx_, ny_ = int((bounds[2] + 60 - x0) / CELL) + 1, int((bounds[3] + 60 - y0) / CELL) + 1
+    nx_, ny_ = int((bounds[2] + 60 - x0) / cell) + 1, int((bounds[3] + 60 - y0) / cell) + 1
     ground = np.full((nx_, ny_), -1e3, np.float32)
     top = np.full((nx_, ny_), -1e3, np.float32)
     counts = {"ground": 0, "solid": 0}
@@ -73,9 +78,9 @@ def main():
                 continue
             V = d[key].astype(np.float32)
             I = d[key[:-2] + "|I"]
-            P = tri_points(V, I)
-            ix = ((P[:, 0] - x0) / CELL).astype(int)
-            iy = ((-P[:, 1] - y0) / CELL).astype(int)          # mesh y is north / メッシュの y は北向き
+            P = tri_points(V, I, spacing=min(0.7, cell * 0.5))   # every cell sampled / 全セルを標本化
+            ix = ((P[:, 0] - x0) / cell).astype(int)
+            iy = ((-P[:, 1] - y0) / cell).astype(int)          # mesh y is north / メッシュの y は北向き
             ok = (ix >= 0) & (ix < nx_) & (iy >= 0) & (iy < ny_)
             grid = ground if is_g else top
             np.maximum.at(grid, (ix[ok], iy[ok]), P[ok, 2])
@@ -94,11 +99,12 @@ def main():
             break
         ground, gmask = g2, newmask
     top = np.maximum(top, ground)
-    out = os.path.join(HERE, "maps", a.map + "_heights.npz")
-    np.savez_compressed(out, x0=x0, y0=y0, cell=CELL, ground=ground, top=top)
+    suffix = "" if abs(cell - CELL) < 1e-9 else "_%gm" % cell
+    out = os.path.join(HERE, "maps", a.map + "_heights%s.npz" % suffix)
+    np.savez_compressed(out, x0=x0, y0=y0, cell=cell, ground=ground, top=top)
     above = top - ground
     print("%s: %dx%d cells (%.0f m), %d ground / %d solid samples, %.1f %% of cells have something > 2 m, "
-          "tallest %.1f m above ground -> %s" % (a.map, nx_, ny_, CELL, counts["ground"], counts["solid"],
+          "tallest %.1f m above ground -> %s" % (a.map, nx_, ny_, cell, counts["ground"], counts["solid"],
                                                 100 * float((above > 2).mean()), float(above.max()), out))
 
 

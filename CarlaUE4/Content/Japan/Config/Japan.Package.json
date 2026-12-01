@@ -15,6 +15,11 @@
             "name": "Sakuragaoka",
             "path": "/Game/Japan/Maps/Sakuragaoka",
             "use_carla_materials": false
+        },
+        {
+            "name": "SakuragaokaV2",
+            "path": "/Game/Japan/Maps/SakuragaokaV2",
+            "use_carla_materials": false
         }
     ]
 }

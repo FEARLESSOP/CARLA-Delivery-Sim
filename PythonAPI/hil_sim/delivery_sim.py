@@ -1154,6 +1154,7 @@ class Van(LmpVanMixin):
             self.drop_parcel(t)
         elif stage == EV_CHARGING:
             self.charge_kwh = 0.0
+            self._towed = False
             b = self._yard_of(self.yard_bay)
             if b is not None and b.get("kind") == "station" and b.get("bay_kind") == "lmh" \
                     and hasattr(self, "station_pods_begin"):
@@ -1410,7 +1411,10 @@ class Van(LmpVanMixin):
             self.energy.drain(dt, self.pem.idle)
         if self.lmp:
             self.pack_step(dt)
-        if self.energy.dead and self.state not in (STRANDED, EV_CHARGING):
+        # a towed pod is not stranded again before it plugs in (its jacks go
+        # down first) / 牽引されたポッドは充電開始まで再び立ち往生にしない
+        if self.energy.dead and self.state not in (STRANDED, EV_CHARGING) \
+                and not getattr(self, "_towed", False):
             self.strand(t)
 
     def tow(self, t):
@@ -1440,6 +1444,7 @@ class Van(LmpVanMixin):
         else:
             self._teleport(self.wmap.get_waypoint(carla.Location(*spot)).transform)
         self.log(t, "pod_towed", pos=spot, detail="to charger %d" % (idx + 1))
+        self._towed = True                      # until it charges / 充電開始まで
         ex, ey = yard["entry"] if yard else spot[:2]
         self.stops = [Stop(CHARGE, (ex, ey, 0.0), [])]
         work = [EV_CHARGING]
@@ -3361,6 +3366,9 @@ def parse_args(argv=None):
     # reinforcement learning policies / 強化学習ポリシー
     p.add_argument("--policy-nav", default="",
                    help="drone navigation policy (.zip checkpoint or 'latest') / 航法ブレイン")
+    p.add_argument("--nav-record", default=os.environ.get("HIL_NAV_RECORD", ""),
+                   help="record every nav-brain flight (inputs, actions, outcome, CARLA vs height-map "
+                        "raycasts) into this folder (delivery/nav_record.py) / 航法脳の飛行をこのフォルダに記録")
     p.add_argument("--policy-nav-route", action="store_true",
                    help="nav brain trained with --goal-route: its goal input points at the next corner of "
                         "the shortest legal path round the no-fly zones (also HIL_NAV_ROUTE=1) / "
@@ -3754,6 +3762,13 @@ def main(argv=None):
             nav_bridge = NavBridge(args.policy_nav, map_name=map_name, wind_level=args.wind,
                                    route=True if getattr(args, "policy_nav_route", False) else None,
                                    route_margin=getattr(args, "policy_nav_route_margin", None))
+            if args.nav_record:
+                from delivery import nav_record
+                d = args.nav_record if os.path.isabs(args.nav_record) else os.path.join(BASE_DIR, args.nav_record)
+                nav_record.setup(d, wind_level=min(1.0, max(0.0, float(args.wind))), meta={
+                    "brain": os.path.basename(nav_bridge.ckpt),
+                    "map": map_name, "route": nav_bridge.route, "route_margin": nav_bridge.route_margin,
+                    "seed": args.seed, "random_failures": not args.no_random_failures, "argv": sys.argv[1:]})
         recovery_bridge = None
         if getattr(args, "paper1_recovery", ""):
             from delivery.paper1_bridge import Paper1RecoveryBridge
@@ -3946,6 +3961,12 @@ def main(argv=None):
             if args.max_batches and fleet.batches >= args.max_batches:
                 break
     finally:
+        try:
+            from delivery import nav_record
+            if nav_record.RECORDER is not None:
+                nav_record.RECORDER.close(locals().get("t", 0.0))
+        except Exception as exc:
+            print("[nav_record] close failed: %s" % exc, flush=True)
         # a bug in the summary must never skip the actor cleanup below (vans, drones,
         # props would be left in the world) / 集計の不具合で下のアクター片付けを飛ばさない
         try:

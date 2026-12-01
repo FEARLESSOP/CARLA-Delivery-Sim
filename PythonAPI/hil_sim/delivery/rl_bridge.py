@@ -38,7 +38,7 @@ if HIL_SIM not in sys.path:
 
 from rl_delivery.drone_dyn import Drone, MAX_TILT
 from rl_delivery.env_flight import load_map
-from rl_delivery.env_nav import Heights, rot, RAYS, RANGE, NOFLY_DIRS, NOFLY_RANGE, GeoRoute, nofly_zones
+from rl_delivery.env_nav import Heights, rot, RAYS, RANGE, NOFLY_DIRS, NOFLY_RANGE, GeoRoute, nofly_zones, ray_samples
 from rl_delivery.wind import BuildingGrid, Wind
 from delivery.drone import Mission, ASCEND, DONE, HOLD, TAKEOFF, TO_MEET  # noqa: E402  (LastMile missions)
 
@@ -70,6 +70,19 @@ def resolve_checkpoint(brain, path_or_kw):
     if not zips:
         raise FileNotFoundError("No checkpoints found in %s" % ckpt_dir)
     return os.path.abspath(zips[-1])
+
+
+def checkpoint_heights(path):
+    """The height-map variant a nav checkpoint trained on: "heights" in its JSON (train.py
+    --heights, e.g. "1m"), else "" = the 2 m grid (every brain before 2026-11-30); override:
+    HIL_NAV_HEIGHTS. / 学習時の高さ地図の種類（JSON に無ければ 2 m 格子）"""
+    if os.environ.get("HIL_NAV_HEIGHTS", ""):
+        return os.environ["HIL_NAV_HEIGHTS"]
+    try:
+        with open(str(path)[:-4] + ".json") as f:
+            return str(json.load(f).get("heights") or "")
+    except (OSError, ValueError, TypeError):
+        return ""
 
 
 def checkpoint_route_margin(path):
@@ -109,7 +122,7 @@ class RLNavFlight(object):
 
         ang = np.arange(RAYS) * 2 * math.pi / RAYS
         self.ray_dirs = np.stack([np.cos(ang), np.sin(ang)], 1)
-        self.ray_d = np.linspace(2.0, RANGE, 20)
+        self.ray_d = ray_samples(self.H.c)      # as env_nav (every 2 m on the 2 m grid) / env_nav と同じ
         ang8 = np.arange(NOFLY_DIRS) * 2 * math.pi / NOFLY_DIRS
         self.nf_dirs = np.stack([np.cos(ang8), np.sin(ang8)], 1)
         # the CARLA sim's no-fly zones (data/delivery_zones.json via NavBridge), else the map copy
@@ -255,16 +268,18 @@ class RLNavFlight(object):
     TRAIN_DT = 0.05     # the step the nav brain was trained with (env_nav.DT) / 学習時の刻み
 
     def update(self, dt):
-        """Advance the RL flight by ``dt`` s in steps of at most TRAIN_DT, so a
-        slow or uneven client loop never feeds the policy and the dynamics a
-        bigger step than it was trained on. / 学習時の刻み (0.05 s) 以下に分割
-        して進める（ループが遅くても大きな刻みを与えない）。"""
+        """Advance the RL flight by ``dt`` s in fixed TRAIN_DT steps: the elapsed time is
+        banked and the policy and dynamics always step exactly 0.05 s, as in training and
+        in the practice-world replay. Before 2026-11-30 a 30 Hz client stepped them by
+        0.033 s and a slower or fast-forwarded one by 0.05 s, so the flight data depended
+        on the client's loop rate; now the same seed flies the same flight at any rate
+        (a remainder < 0.05 s waits for the next call). / 経過時間を貯めて常に 0.05 s
+        ずつ進める（ループの速さでデータが変わらない）。"""
         events = []
-        left = max(float(dt), 0.0)
-        while left > 1e-6 and self.state != DONE:
-            h = min(left, self.TRAIN_DT)
-            events += self._update_once(h)
-            left -= h
+        self._acc = getattr(self, "_acc", 0.0) + max(float(dt), 0.0)
+        while self._acc >= self.TRAIN_DT - 1e-9 and self.state != DONE:
+            events += self._update_once(self.TRAIN_DT)
+            self._acc -= self.TRAIN_DT
         return events
 
     def _update_once(self, dt):
@@ -314,6 +329,9 @@ class RLNavFlight(object):
         self.drone.step(act, w, dt)
         self.pos = tuple(self.drone.p)
         self.n += 1
+        rec = getattr(self, "_rec", None)       # delivery/nav_record.py (opt-in) / 飛行記録（任意）
+        if rec is not None:
+            rec.step(self, obs, act, w, dt)
 
         # Check hazards / crash conditions
         top = float(self.H.top_at(self.drone.p[0], self.drone.p[1]))
@@ -492,9 +510,12 @@ class NavBridge(object):
         from sb3_contrib import RecurrentPPO
         resolved = resolve_checkpoint("nav", checkpoint_path)
         print("[NavBridge] Loading checkpoint:", resolved)
+        self.ckpt = resolved
         self.model = RecurrentPPO.load(resolved)
         self.map_name = map_name
-        self.heights = Heights(map_name)
+        self.heights = Heights(map_name, checkpoint_heights(resolved))   # the map it trained on / 学習時の地図
+        if self.heights.variant:
+            print("[NavBridge] height map %s (%.1f m cells) / 高さ地図" % (self.heights.variant, self.heights.c))
         self.map_data = load_map(map_name)
         # no-fly zones = the delivery sim's own (data/delivery_zones.json) / シムと同じ区域
         self.nofly = nofly_zones(map_name, self.map_data)
@@ -523,7 +544,8 @@ class NavBridge(object):
     def create_mission(self, start, hover_point, cruise_z, meet, meet_z, battery=100.0, drain=None, **kw):
         """An RLMission for a LastMile pod's drone (RL legs, scripted hold and landing).
         LastMile ポッドのドローン用 RLMission。"""
-        return RLMission(self, start, hover_point, cruise_z, meet, meet_z, battery=battery, rng=self.rng,
+        rng = kw.pop("rng", None) or self.rng      # a seeded rng per flight (nav_record) / 飛行ごとの乱数
+        return RLMission(self, start, hover_point, cruise_z, meet, meet_z, battery=battery, rng=rng,
                          drain=drain, **kw)
 
     def create_flight(self, van, hover_point, drop_height=3.0):

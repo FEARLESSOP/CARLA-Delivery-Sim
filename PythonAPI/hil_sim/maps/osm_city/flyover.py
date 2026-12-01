@@ -53,7 +53,11 @@ DASH, GAP, LINE_W = 3.0, 6.0, 0.12
 
 
 class Flyovers(object):
-    def __init__(self, L):
+    def __init__(self, L, clean=False):
+        # clean (maps.json "flyover_clean", opt-in, ch. 53): square open spans on simple decks,
+        # deck edge lines in the gutter, ground_cut() for build.py; off = the old model
+        # byte for byte (PasirRisTampines: 7 decks would change, untested) / 既定は従来どおり
+        self.clean = bool(clean)
         lanes = [l for l in L.lanes if l.get("kind", "driving") == "driving" and len(l["pts"]) >= 2]
         raised = [l for l in lanes if max(p.get("z", 0.0) for p in l["pts"]) > Z0]
         self.n_lanes = len(raised)
@@ -138,6 +142,15 @@ class Flyovers(object):
             low = unary_union([chunks[i][0] for i in idx if chunks[i][1] < 3.6]).buffer(GUTTER + 0.5)
             lowunder = fp.intersection(under.buffer(2.0)).intersection(low)
             opn = fp.intersection(unary_union([high, under.buffer(2.0).difference(lowunder)]))
+            # a simple overpass (one road or its two directions, no junction on the deck):
+            # the open span cut square across the road (the union of buffered 4 m chunks
+            # left ragged ends: stepped abutment faces and a jagged slab edge, black notches
+            # in CARLA, SakuragaokaV2 2026-12-01) / 単純な跨道橋: 開いた径間を道路に直角に切る
+            usq = None
+            if self.clean and len({raised[li]["road"] for li in lis}) <= 2 and \
+                    all(raised[li]["junction"] < 0 for li in lis) and not opn.is_empty:
+                opn, usq = self._square(fp, opn, [raised[li] for li in lis])
+                opn = opn.difference(lowunder)
             solid = fp.difference(opn).difference(lowunder)
             para = unary_union([chunks[i][0] for i in idx if chunks[i][2] > PARA_Z]).buffer(GUTTER + 1.0)
             pband = fp.buffer(PARA_W, join_style="mitre", mitre_limit=2.0).difference(fp).intersection(para)
@@ -148,8 +161,12 @@ class Flyovers(object):
             jfill = unary_union([chunks[i][0] for i in idx if raised[chunks[i][3]]["junction"] >= 0])
             jfill = jfill.buffer(GUTTER, join_style="mitre", mitre_limit=2.0).intersection(fp) \
                 if not jfill.is_empty else Polygon()
+            # the slab underside reaches under the parapet band too, so the fascia's
+            # bottom edge meets it (it stopped at the deck edge: a slit) / 桁下面は高欄の下まで
+            sl = opn if usq is None else unary_union([opn, pband.intersection(usq)]).difference(lowunder)
             self.decks.append({"fp": fp, "zf": zf, "zp": zp, "open": opn, "solid": solid, "para": pband,
-                               "lanes": [raised[li] for li in lis], "ctree": ctree, "jfill": jfill})
+                               "lanes": [raised[li] for li in lis], "ctree": ctree, "jfill": jfill,
+                               "slab": sl, "square": usq is not None})
         self.footprint = unary_union([d["fp"] for d in self.decks])
         # every raised lane piece too: a pier must not stand in a lane passing under its
         # deck (a hotel ramp under the viaduct; check_drive "blocked") / 桁下を通る持ち上げ車線も避ける
@@ -180,6 +197,64 @@ class Flyovers(object):
         self.other = oc
         self.other_tree = shapely.STRtree([c[0] for c in oc]) if oc else None
         self.piers = self._piers()
+
+    @staticmethod
+    def _square(fp, opn, lanes, step=1.0, merge=3.0):
+        """(open spans cut square across the road, the cutter): along the longest lane's
+        centre line, the stretches whose cross-section meets ``opn`` (gaps under ``merge``
+        m joined), each a flat-capped band across the deck. / 開いた径間を道路に直角に"""
+        axis = max((LineString([p["c"] for p in l["pts"]]) for l in lanes), key=lambda g: g.length)
+        half = max(4.0, fp.hausdorff_distance(axis) + 2.0)
+        shapely.prepare(opn)
+        flags = []
+        s = 0.0
+        while s <= axis.length:
+            p = axis.interpolate(s)
+            q = axis.interpolate(min(axis.length, s + 0.5)) if s + 0.5 <= axis.length else axis.interpolate(s - 0.5)
+            dx, dy = q.x - p.x, q.y - p.y
+            if s + 0.5 > axis.length:
+                dx, dy = -dx, -dy
+            n = math.hypot(dx, dy) or 1.0
+            nx, ny = -dy / n * half, dx / n * half
+            flags.append((s, opn.intersects(LineString([(p.x - nx, p.y - ny), (p.x + nx, p.y + ny)]))))
+            s += step
+        runs, cur = [], None
+        for s, f in flags:
+            if f and cur is None:
+                cur = [s, s]
+            elif f:
+                cur[1] = s
+            elif cur is not None:
+                runs.append(cur)
+                cur = None
+        if cur is not None:
+            runs.append(cur)
+        joined = []
+        for r in runs:
+            if joined and r[0] - joined[-1][1] < merge:
+                joined[-1][1] = r[1]
+            else:
+                joined.append(list(r))
+        cut = unary_union([substring(axis, max(0.0, a - step / 2), min(axis.length, b + step / 2))
+                           .buffer(half + PARA_W + 0.5, cap_style="flat") for a, b in joined if b > a]) \
+            if joined else Polygon()
+        return (fp.intersection(cut) if not cut.is_empty else opn), (cut if not cut.is_empty else None)
+
+    def ground_cut(self, zcut=0.6):
+        """Plan area where the raised road's own flat surface (asphalt, marks, kerb faces)
+        must not be drawn at grade: under its lanes higher than ``zcut``, clear of every lane
+        at grade (ch. 43 open item: a ghost road under the open spans, SakuragaokaV2).
+        高架の下に地上の路面（その道路自身の平面のアスファルト・標示）を描かない範囲。"""
+        if not self.decks or not self.clean:
+            return Polygon()
+        hi = [c[0] for c in self.chunks if c[1] > zcut]
+        if not hi:
+            return Polygon()
+        g = unary_union(hi).buffer(GUTTER + 0.6, join_style="mitre", mitre_limit=2.0)
+        lo = [c[0] for c in self.chunks if c[1] <= zcut]
+        if lo:
+            g = g.difference(unary_union(lo).buffer(0.3))
+        return g.difference(self.lower.buffer(0.8))
 
     def _piers(self):
         out = []
@@ -232,8 +307,8 @@ class Flyovers(object):
                 out.append(pg)
         return out
 
-    def _walls(self, m, d, ring, outward, tile, bottom, top, mat="concrete"):
-        """Walls along a ring, split <= GRID m, bottom/top functions of (x, y). / 輪に沿う壁"""
+    def _walls(self, m, d, ring, outward, tile, bottom, top, mat="concrete", step=GRID):
+        """Walls along a ring, split <= step m, bottom/top functions of (x, y). / 輪に沿う壁"""
         c = list(ring.coords)
         if not Polygon(c).exterior.is_ccw:
             c = c[::-1]
@@ -243,7 +318,7 @@ class Flyovers(object):
             L = math.hypot(b[0] - a[0], b[1] - a[1])
             if L < 1e-3:
                 continue
-            n = max(1, int(math.ceil(L / GRID)))
+            n = max(1, int(math.ceil(L / step)))
             for k in range(n):
                 p0 = (a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n)
                 p1 = (a[0] + (b[0] - a[0]) * (k + 1) / n, a[1] + (b[1] - a[1]) * (k + 1) / n)
@@ -255,13 +330,22 @@ class Flyovers(object):
                 if abs(t1 - t0) > 1.0:
                     continue                  # lanes of another height meet here: no slanted sheet / 段差
                 mid = shapely.Point(mx, my)
-                if self.ground_road is not None and self.ground_road.distance(LineString([p0, p1])) < 0.1:
+                # a wall standing on the carriageway at grade is left out; with "clean" only one
+                # that reaches down into it: a fascia 5.5 m over the road below was dropped too
+                # (the open span had no outer face: invisible in CARLA, user 2026-12-01)
+                # 地上の車道に立つ壁は作らない（clean: 下まで届く壁だけ。高い桁の側面は残す）
+                reach = min(b0, b1) < 4.0 or not self.clean
+                if reach and self.ground_road is not None and \
+                        self.ground_road.distance(LineString([p0, p1])) < 0.1:
                     continue                  # on the carriageway at grade / 地上の車道の上
                 if self.other_tree is not None and any(
                         min(b0, b1) - 0.1 < self.other[k][1] < max(t0, t1) - 0.12
                         for k in self.other_tree.query(mid, predicate="within")):
                     continue                  # it would stand in another lane / 他の車線の中
-                b0 = b1 = min(b0, b1)         # vertical faces, no slanted bottoms / 底は水平
+                if not (self.clean and min(b0, b1) > 0.01):
+                    b0 = b1 = min(b0, b1)     # vertical faces, no slanted bottoms / 底は水平
+                # (clean: a raised bottom follows the slab underside on a ramp; flat ones left a
+                # staircase of slits along a sloping span, Midori-dori) / 桁下に沿う傾いた下端
                 if max(t0 - b0, t1 - b1) < 0.01:
                     continue
                 m.quad(mat, (p0[0], p0[1], b0), (p1[0], p1[1], b1), (p1[0], p1[1], t1), (p0[0], p0[1], t0),
@@ -360,6 +444,21 @@ class Flyovers(object):
                 road.flat("asphalt", jf, 0.0, uv_scale=2.0, zf=lambda x, y, zf=zf: zf(x, y))
             # markings from the lanes' own marks / 車線の区画線
             white, yellow = [], []
+            def edge_pt(p, side, d=d):
+                """The line's centre: on the lane edge, or just outside it on the deck's outer
+                edge, in the gutter (a Japanese edge line 外側線 lies outside the lane, as
+                markings_jp paints it at grade; centred on the edge it missed check_markings'
+                probe 0.1 m out: "edge missing") / 区画線の位置: 外縁の線は車線の外側（路肩）に"""
+                other = "r" if side == "l" else "l"
+                e, o = np.array(p[side], float), np.array(p[other], float)
+                v = o - e
+                n = np.linalg.norm(v)
+                if n < 1e-3 or not self.clean:
+                    return tuple(e)
+                v = v / n
+                if len(d["ctree"].query(shapely.Point(*(e - v * 0.6)), predicate="intersects")):
+                    return tuple(e)                        # another raised lane outside / 外にも車線
+                return tuple(e - v * (LINE_W / 2 + 0.05))
             for l in d["lanes"]:
                 P = l["pts"]
                 for side, key in (("l", "ml"), ("r", "mr")):
@@ -368,7 +467,7 @@ class Flyovers(object):
                         mk = p.get(key) if p is not None else None
                         ok = p is not None and p.get("z", 0.0) > Z0 and mk and mk[0] not in ("NONE", "None", "none")
                         if ok and (not run or run[-1][1] == mk):
-                            run.append((p[side], mk))
+                            run.append((edge_pt(p, side), mk))
                             continue
                         if len(run) >= 2:
                             line = LineString([q[0] for q in run])
@@ -382,7 +481,7 @@ class Flyovers(object):
                                 pieces = [line]
                             g = [q.buffer(LINE_W / 2, cap_style="flat") for q in pieces if q.length > 0.05]
                             (yellow if "yellow" in col else white).extend(g)
-                        run = [(p[side], mk)] if ok else []
+                        run = [(edge_pt(p, side), mk)] if ok else []
             wpoly = unary_union(white).intersection(d["fp"]).intersection(tile) if white else Polygon()
             ypoly = unary_union(yellow).difference(wpoly.buffer(0.02)).intersection(d["fp"]).intersection(tile) \
                 if yellow else Polygon()
@@ -396,17 +495,25 @@ class Flyovers(object):
             zp1 = lambda x, y, zp=zp: float(zp(x, y)[0])
             bottom_para = lambda x, y, ob=ob: (max(0.0, zp1(x, y) - SLAB)
                                                if ob.contains(shapely.Point(x, y)) else 0.0)
+            # square spans: finer pieces, so the fascia's bottom steps at the span's end
+            # and not up to 2 m into it / 直角の径間: 細かく分けて桁端で段を付ける
+            pstep = 0.5 if d.get("square") else GRID
             for pg in polys(d["para"]):
-                self._walls(struct, d, pg.exterior, True, tile, bottom_para, lambda x, y: zp1(x, y) + PARA_H)
+                self._walls(struct, d, pg.exterior, True, tile, bottom_para, lambda x, y: zp1(x, y) + PARA_H,
+                            step=pstep)
                 for r in pg.interiors:
-                    self._walls(struct, d, r, False, tile, bottom_para, lambda x, y: zp1(x, y) + PARA_H)
+                    self._walls(struct, d, r, False, tile, bottom_para, lambda x, y: zp1(x, y) + PARA_H,
+                                step=pstep)
             top = d["para"].intersection(tile)
             if not top.is_empty:
                 cf = self.conflicts(top, zp)
                 if cf:
                     top = top.difference(unary_union(cf).buffer(0.1))
                 if self.ground_road is not None:
-                    top = top.difference(self.ground_road_m)      # (a margin: touching counts) / 余裕
+                    # (clean: the parapet top stays over an open span, high over the road below)
+                    # （clean: 開いた径間の上の高欄天端は残す）
+                    gr = self.ground_road_m.difference(opn.buffer(1.0)) if self.clean else self.ground_road_m
+                    top = top.difference(gr)                      # (a margin: touching counts) / 余裕
             if not top.is_empty:
                 tm = Mesh()
                 tm.dense, tm.zfun = GRID, (lambda x, y: np.zeros(len(np.atleast_1d(x))))
@@ -417,7 +524,7 @@ class Flyovers(object):
                 for r, out in [(pg.exterior, True)] + [(q, False) for q in pg.interiors]:
                     self._walls(struct, d, r, out, tile, lambda x, y: 0.0, lambda x, y: max(0.0, z1(x, y) - 0.005))
             # open spans: slab underside and fascia / 桁の下面と側面
-            sp = opn.intersection(tile)
+            sp = d.get("slab", opn).intersection(tile)
             if not sp.is_empty:
                 um = Mesh()
                 um.dense, um.zfun = GRID, (lambda x, y: np.zeros(len(np.atleast_1d(x))))

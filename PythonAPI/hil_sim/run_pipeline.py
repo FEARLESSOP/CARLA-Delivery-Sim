@@ -636,6 +636,10 @@ def main():
     p.add_argument("--fps", type=int, default=60,
                    help="Driving window frame cap, 0 = no limit (default: 60) "
                         "/ 運転ウィンドウの上限FPS、0 で無制限（既定 60）")
+    p.add_argument("--sim-speed", type=float, default=1.0,
+                   help="fast-forward: simulated seconds per real second (1 = real time, 0 = as fast as "
+                        "possible); the step size stays 1/--sim-fps, so physics and data are the same "
+                        "/ 早送り倍率（ステップの大きさは不変）")
     p.add_argument("--sim-fps", type=int, default=30,
                    help="CARLA simulation steps per second, paced to real time; this is the "
                         "server's frame rate (default: 30) / シミュレーションの毎秒ステップ数＝サーバの FPS（既定 30）")
@@ -952,7 +956,8 @@ def main():
                    "--cyclists", str(args.cyclists if args.vehicles or args.walkers else 0),
                    "--wheelchair-share", str(args.wheelchair_share),
                    "--runners", str(args.runners),
-                   "--sim-fps", str(args.sim_fps)]
+                   "--sim-fps", str(args.sim_fps),
+                   "--sim-speed", str(args.sim_speed)]
             lht = map_is_left_hand(map_name)
             if lht and not args.no_hybrid:
                 # In hybrid mode the traffic manager moves far-away cars along

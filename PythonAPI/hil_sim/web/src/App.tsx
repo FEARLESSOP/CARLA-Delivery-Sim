@@ -119,11 +119,11 @@ export default function App() {
             {live && sim?.pipeline?.map && <Badge>{sim.pipeline.map}</Badge>}
             {live && tel && !tel.hero_found && <Badge tone="warn">{t('st_hero_wait')}</Badge>}
             {live && <StopButton />}
-            <a href="/paper1" target="_blank" rel="noopener" title={t('p1r_open_title')}
+            <a href="/drone-recovery" target="_blank" rel="noopener" title={t('p1r_open_title')}
               className="hidden h-8 items-center gap-1.5 rounded-lg border border-accent/50 px-2.5 text-xs text-accent hover:bg-accent/10 sm:inline-flex">
               {t('p1r_open')}
             </a>
-            <a href="/paper2" target="_blank" rel="noopener" title={t('p2r_open_title')}
+            <a href="/minipod-routing" target="_blank" rel="noopener" title={t('p2r_open_title')}
               className="hidden h-8 items-center gap-1.5 rounded-lg border border-cyan/50 px-2.5 text-xs text-cyan hover:bg-cyan/10 sm:inline-flex">
               {t('p2r_open')}
             </a>

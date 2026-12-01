@@ -471,6 +471,16 @@ def main():
         action='store_true',
         help='Activate asynchronous mode execution')
     argparser.add_argument(
+        '--sim-speed',
+        default=1.0,
+        type=float,
+        help='Fast-forward: simulated time per wall-clock second when this script is '
+             'the tick master (default: 1 = real time). Every step is still '
+             '1/--sim-fps s of simulated time (same physics, same data); only the '
+             'sleep between steps is shortened, so the windows play like a sped-up '
+             'film. 0 = no sleeping (as fast as the PC can) / 早送り倍率（1 ステップの'
+             'シミュレーション時間は不変、待ち時間だけ短縮）')
+    argparser.add_argument(
         '--sim-fps',
         default=30.0,
         type=float,
@@ -1000,6 +1010,14 @@ def main():
         # --sim-fps 0 で従来の無制限動作に戻る。
         step = (world.get_settings().fixed_delta_seconds or 0.05
                 if args.sim_fps > 0 else 0.0)
+        # --sim-speed: the same steps, less sleep between them (fast-forward); the
+        # simulated step (fixed_delta_seconds) is untouched / 早送り: ステップは同じ、待ちだけ短く
+        if step > 0.0:
+            step = step / args.sim_speed if args.sim_speed > 0 else 0.0
+            if args.sim_speed != 1.0:
+                print('[traffic] fast-forward x%s: %.1f ms of wall time per %.1f ms step'
+                      % (args.sim_speed if args.sim_speed > 0 else 'max', step * 1000.0,
+                         (world.get_settings().fixed_delta_seconds or 0.05) * 1000.0), flush=True)
         # stuck NPC cars reverse out (then get moved); still walkers get a
         # new route / 動けない車は後退して復帰、歩行者は経路を引き直す
         try:

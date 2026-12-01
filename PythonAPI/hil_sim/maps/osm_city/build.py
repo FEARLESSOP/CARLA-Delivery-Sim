@@ -38,6 +38,8 @@ import ground  # noqa: E402
 import layout  # noqa: E402
 import markings  # noqa: E402
 import jtrees  # noqa: E402
+import jp_gasstand  # noqa: E402
+import backdrop  # noqa: E402
 import props  # noqa: E402
 import terrain  # noqa: E402
 import textures  # noqa: E402
@@ -240,11 +242,28 @@ def main():
         L.terraces = unary_union(([lot_terraces] if lot_terraces is not None else [])
                                  + [lm.ground_taken() for lm in draped])
     G = ground.Ground(L, M.out, M.crossings, drape=D, surfaces=surfaces)
+    # maps.json "backdrop": mountains round a flat map; the apron stops at their foot
+    # 地図の周囲の山並み（外周地面は麓まで）
+    bd_opts = road_style(name, "backdrop")
+    BD = backdrop.Mountains(meta, bd_opts) if bd_opts and bd_opts.get("mountains") and D is None else None
+    if BD is not None:
+        G.apron_clip = BD.inner()
     # flat maps with flyovers (maps.json "roadnet", grade_sep.py): decks, parapets,
     # embankments, piers on the raised lanes / 平坦な地図の立体交差（橋面・高欄・擁壁・橋脚）
-    FO = flyover.Flyovers(L) if meta.get("layer_elevation") and D is None else None
+    FO = flyover.Flyovers(L, clean=bool(road_style(name, "flyover_clean"))) \
+        if meta.get("layer_elevation") and D is None else None
     if FO is not None:
         print(FO.summary(), flush=True)
+        # no ground copy of a raised road under its deck (asphalt, marks, kerb faces): grass
+        # there (a ghost road under the open spans, SakuragaokaV2) / 高架下の地上の路面を消して芝に
+        G.ground_cut = FO.ground_cut()          # empty unless maps.json "flyover_clean" / 既定は空
+        if not G.ground_cut.is_empty:
+            print("flyovers: %.0f m2 of the raised roads' ground surface left out under the decks"
+                  % G.ground_cut.area, flush=True)
+    # gas stations (OSM hil:gasstand=canopy, synth_town_v2; none on other maps) / ガソリンスタンド
+    GS = jp_gasstand.GasStands(L)
+    if GS.items:
+        print(GS.summary(), flush=True)
     MD = None
     if sg and FO is not None and FO.decks:
         # the flyover lanes get the same LTA markings, draped on the deck mesh below
@@ -270,7 +289,11 @@ def main():
     if FO is not None and FO.decks:
         # no tree crown or lamp head in a flyover deck's lanes (crowns stood 2.6 m over
         # them: check_drive blocked) / 橋面の車線に樹冠・街灯が入らないように
-        keep.append(FO.footprint.buffer(flyover.TREE_CLEAR))
+        # maps.json "flyover_tree_clear" widens it per map (tall zelkovas beside a deck)
+        # 地図ごとに広げられる（高架脇の背の高いケヤキ）
+        keep.append(FO.footprint.buffer(float(road_style(name, "flyover_tree_clear") or flyover.TREE_CLEAR)))
+    if GS.items:
+        keep.append(GS.footprint())      # no tree or lamp under a canopy / キャノピーの下に樹木・街灯なし
     L.drape = D                  # props.py: lamps by dead-end heads not on lower ground / 低い地面に置かない
     P = props.Props(L, M.crossings, keepout=unary_union(keep))
     P.drape = D
@@ -449,6 +472,15 @@ def main():
         for kind, lm_ in leafs.items():
             save(mesh_dir, "%s_%s_%s" % (kind, name, tn), lm_, manifest, kind)
         save(mesh_dir, "Terrain_Sites_%s_%s" % (name, tn), X.props_mesh(tb), manifest, "sites")
+        if GS.items:
+            save(mesh_dir, "Terrain_GasStand_%s_%s" % (name, tn), GS.build(tb), manifest, "sites")
+    if BD is not None and area is None:
+        mt = 0
+        for k, m in BD.meshes():
+            save(mesh_dir, "Terrain_Mountains_%s_%s" % (name, k), m, manifest, "mountains")
+            mt += m.ntris()
+        print("backdrop: mountains %d triangles, flat band %.0f m, rise %.0f m, %.0f-%.0f m high, %.0f m deep"
+              % (mt, BD.flat, BD.rise, BD.hmin, BD.hmax, BD.extent), flush=True)
     tex_dir = textures.write_all(out, style)
     if sg:
         textures_sg.write(tex_dir)          # Singapore road surfaces and paint / 路面・標示
@@ -461,6 +493,14 @@ def main():
             manifest["materials"][k] = [v[0], None, v[2], v[3], v[4]]
     for k, v in X.write_board_textures(tex_dir).items():
         manifest["materials"][k] = [v[0], None, v[2], v[3], v[4]]
+    if BD is not None:
+        for k, v in BD.write_textures(tex_dir).items():
+            manifest["materials"][k] = [v[0], None, v[2], v[3], v[4]]
+    if GS.items:
+        manifest["materials"].update({k: list(v[:1]) + [list(v[1]) if v[1] else None] + list(v[2:])
+                                      for k, v in jp_gasstand.MATERIALS.items()})
+        for k, v in jp_gasstand.write_textures(tex_dir).items():
+            manifest["materials"][k] = [v[0], None, v[2], v[3], v[4]]
     if style == "japan":
         for k, v in jtrees.write_textures(tex_dir).items():
             manifest["materials"][k] = [v[0], None, v[2], v[3], v[4]]
@@ -479,7 +519,9 @@ def main():
     # check: nothing raised may lie over the carriageway (a floating wheel)
     # 確認: 車道の上に盛り上がった面が無いこと
     import shapely
-    road = L.carriageway.buffer(-0.02)
+    # the carriageway as drawn: under flyover decks the raised road's ground copy is left
+    # out (grass there; its wheels run on the deck) / 描いた車道（高架下の切り取りを除く）
+    road = G.cw_drawn.buffer(-0.02)
     bad = 0
     for o in manifest["objects"]:
         if o["kind"] in ("Road_Road", "Road_Marking", "Road_RoadDeck", "Road_MarkingDeck", "Terrain_Flyover"):

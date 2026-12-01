@@ -12,6 +12,8 @@ import CountUp from '@/components/bits/CountUp'
 import GradientText from '@/components/bits/GradientText'
 import SpotlightCard from '@/components/bits/SpotlightCard'
 import { Bars, LineChart, fmtN, type LineSeries } from '../paper1/charts'
+import '@/i18n/figures'
+import FigureGallery from '@/views/figures/FigureGallery'
 
 type Val = number | string | null
 interface Prog { steps: number; dist: number; success: number; door: number; lobby: number; return: number; hit_pedestrian: number; road_s: number; red_s: number; rule_success: number; [k: string]: Val }
@@ -53,6 +55,9 @@ export default function ResultsPage() {
   const { lang, setLang } = useLang()
   const [data, setData] = useState<Data | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  // publication figures first (2026-11-30 redesign), the interactive explorer second / 論文用の図を先頭に
+  const [view, setView] = useState<'figures' | 'explore'>(() => (window.location.hash === '#explore' ? 'explore' : 'figures'))
+  const chooseView = (v: string) => { setView(v as 'figures' | 'explore'); window.location.hash = v === 'figures' ? '' : v }
   const [curve, setCurve] = useState('success')
   const [ev, setEv] = useState<string>('')
   const [job, setJob] = useState('all')
@@ -119,10 +124,15 @@ export default function ResultsPage() {
             <Big label={t('p2r_h_dist')} value={data.state.dist ?? (last ? Number(last.dist) : null)} digits={0} unit="m" />
             <Big label={t('p2r_h_steps')} value={data.state.steps != null ? data.state.steps / 1e6 : last ? last.steps / 1e6 : null} digits={2} unit="M" />
           </div>
+          <Segmented label={t('p2r_view')} value={view} onChange={chooseView}
+            options={[{ value: 'figures', label: t('fg_title') }, { value: 'explore', label: t('p2r_view_explore') }]} />
         </div>
       </header>
 
       <main className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-5 md:px-6">
+        {view === 'figures' ? <Section title={t('fg_title')} note={t('fg_section_note')}>
+          <FigureGallery study="minipod_routing" />
+        </Section> : <>
         <Section title={t('p2r_s_curve')} note={t('p2r_s_curve_n')}>
           <Segmented label={t('p2r_curve_measure')} value={curve} onChange={setCurve}
             options={[{ value: 'success', label: t('p2r_c_success') }, { value: 'jobs', label: t('p2r_c_jobs') }, { value: 'safety', label: t('p2r_c_safety') }, { value: 'dist', label: t('p2r_c_dist') }]} />
@@ -182,6 +192,7 @@ export default function ResultsPage() {
             </table>
           </div> : <EmptyState>{t('p2r_none_checks')}</EmptyState>}
         </Section>
+        </>}
       </main>
     </div>
   )

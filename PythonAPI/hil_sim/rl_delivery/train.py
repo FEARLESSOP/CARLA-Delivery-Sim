@@ -376,6 +376,16 @@ def train_nav(a):
 
     torch.set_num_threads(4)
     os.makedirs(os.path.join(CKPT, "nav"), exist_ok=True)
+    # height map: --heights, else the checkpoint's, else the 2 m grid; the worlds read HIL_NAV_HEIGHTS
+    # 高さ地図：--heights、無ければ再開元、無ければ 2 m 格子（各ワールドは環境変数を読む）
+    src0 = getattr(a, "checkpoint", "") or (latest("nav") if a.resume else None)
+    heights = a.heights
+    if heights is None and src0 and os.path.exists(src0[:-4] + ".json"):
+        with open(src0[:-4] + ".json") as f:
+            heights = json.load(f).get("heights")
+    heights = str(heights or "")
+    os.environ["HIL_NAV_HEIGHTS"] = heights
+    print("[nav] height map %s / 高さ地図" % (heights or "2 m grid"), flush=True)
     venv = VecMonitor(SubprocVecEnv([make_nav(a.map, 3000 + 1000 * a.seed + i) for i in range(a.envs)]))
     # --checkpoint FILE starts from that file (e.g. the last healthy one), --resume
     # from the newest. / --checkpoint で指定ファイルから、--resume で最新から再開
@@ -444,6 +454,8 @@ def train_nav(a):
         # goal input = next corner of the legal path round the no-fly zones / 目標＝合法経路の次の角
         venv.env_method("__setattr__", "goal_route", goal_route)
         venv.env_method("__setattr__", "route_margin", route_margin)   # corners this far out / 角の余白
+        venv.env_method("__setattr__", "carla_share", float(getattr(a, "carla_share", 0.0) or 0.0))
+        venv.env_method("__setattr__", "carla_trip_file", str(getattr(a, "carla_trips", "") or ""))
     setc()
     if not os.path.exists(NAV_PROBE) and src:
         make_nav_probe(src, a.map)
@@ -488,6 +500,8 @@ def train_nav(a):
                 k = evaluate_nav(self.model, a.map, level, dist, goal_route=goal_route, route_margin=route_margin)
                 k["goal_route"] = goal_route        # read by watch.py / watch.py が読む
                 k["route_margin"] = route_margin    # read by watch.py and the CARLA bridge / ブリッジも読む
+                k["heights"] = heights              # the bridge loads the same map / ブリッジも同じ地図
+                k["carla_share"] = float(getattr(a, "carla_share", 0.0) or 0.0)
                 k.update(nav_probe(self.model))
                 k["zero_gap"] = k["ret_mean"] - nav_zero_baseline(a.map, level, dist)
                 k["ent_coef"] = float(getattr(self.model, "ent_coef", 0.0) or 0.0)
@@ -558,7 +572,7 @@ def train_nav(a):
         model.save(path)
         with _atomic_open(path[:-4] + ".json") as f:
             json.dump({"steps": model.num_timesteps, "wind_level": level, "dist": dist, "goal_route": goal_route,
-                       "route_margin": route_margin}, f)
+                       "route_margin": route_margin, "heights": heights}, f)
         with _atomic_open(sfile) as f:
             json.dump({"brain": "nav", "running": False, "steps": model.num_timesteps, "checkpoint": path,
                        "t": time.time()}, f)
@@ -1225,6 +1239,16 @@ def main():
     ap.add_argument("--lr", type=float, default=0.0, help="override the learning rate / 学習率の上書き")
     ap.add_argument("--log-std-min", type=float, default=-2.0, help="nav (PPO): floor of the policy's log_std, "
                     "keeps exploration alive / 探索ノイズの下限")
+    ap.add_argument("--heights", default=None,
+                    help="nav: height-map variant, e.g. 1m (rl_delivery/maps/<Map>_heights_1m.npz from "
+                         "prepare_heights --cell 1); default: the resumed checkpoint's, else the 2 m grid; stored "
+                         "in the checkpoint JSON, the CARLA bridge reads it / 高さ地図の種類（JSON に保存）")
+    ap.add_argument("--carla-share", type=float, default=0.0,
+                    help="nav: share of practice trips set up like CARLA's LastMile missions (start after the "
+                         "scripted climb, high meeting point, CARLA's arrival rule) / CARLA 型任務の割合")
+    ap.add_argument("--carla-trips", default="",
+                    help="nav: trips.jsonl file(s) (comma-separated) from delivery_sim --nav-record used by half "
+                         "of the CARLA-style trips / CARLA で記録した任務")
     ap.add_argument("--tag", default="", help="experiment name: the run gets its own folder "
                     "research/exp/<tag>/<run_id>/ (checkpoints, progress, state, STOP file)")
     a = ap.parse_args()

@@ -10,6 +10,21 @@ it holds the user's rules, the working method, the gates, the checks and the tra
 ドキュメント・コメント・表示文字列は英日併記。ティックするのは generate_traffic.py だけ。
 パイプラインの停止・再起動は必ずユーザーに確認し、ランチャー経由で行う。
 
+## The brain (Obsidian vault) / 頭脳（Obsidian 金庫）
+
+User rule (2026-12-01): **every task uses and updates the brain**, the Obsidian vault
+`/home/inouelab/Downloads/CARLA_0.9.16/CARLA_CLAUDE_BRAIN` (entry page `00 Start here.md`). It links (symlinks, no
+copies) the memory notes, both skills with the map and car guides, and the rig docs (`Rig/` mirrors the CARLA folder).
+Before acting, read the notes for the task. After the work, record lessons and facts in the right linked file (memory
+note + `MEMORY.md` line, guide chapter + change log, rig doc), link any new note or doc into the vault (symlink; never
+big data such as checkpoints), then run `python3 CARLA_CLAUDE_BRAIN/.brain/brain.py check` (0 unlinked, 0 broken, 1
+island). Claude Code does this through hooks in `~/.claude/settings.json` (SessionStart gives the start page; Stop
+regenerates `Rig docs.md` and checks links); Antigravity runs the check itself. The vault is in `.git/info/exclude`:
+never commit or push it (private memory notes).
+ユーザーの規則（2026-12-01）：すべての作業で頭脳（Obsidian 金庫）を読み、更新する。作業前に関連ノートを読み、
+作業後に教訓をリンク先の正しいファイルに記録し、新しいノートは金庫にリンク（コピーしない・大きなデータは不可）して
+`brain.py check` を実行する。金庫は git に入れない。
+
 ## What this is
 
 A human-in-the-loop driving-study rig on CARLA 0.9.16, driven with a Logitech G923 wheel (or

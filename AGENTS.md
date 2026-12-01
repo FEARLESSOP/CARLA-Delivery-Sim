@@ -32,6 +32,7 @@ User: `inouelab` (all paths under `/home/inouelab`). OS Ubuntu 24.04, RTX 5080 +
 | `.../hil_sim/maps/.venv/` | venv for map MODEL steps (numpy, pillow, shapely >= 2.1, mapbox_earcut, scipy) |
 | `/home/inouelab/.claude/skills/carla-map-generator/` | map skill: `SKILL.md` (workflow, rules, files), `map_guide/` (README index + chapters 01-39), `agents/*.md` (role definitions) |
 | `/home/inouelab/Downloads/CARLA_0.9.16/map_guide` | symlink to that `map_guide/` |
+| `/home/inouelab/Downloads/CARLA_0.9.16/CARLA_CLAUDE_BRAIN/` | **the brain**: Obsidian vault linking memory, skills, guides and rig docs (entry `00 Start here.md`); use and update it on every task, check with `python3 CARLA_CLAUDE_BRAIN/.brain/brain.py check`; in git except `Memory/` and `Skills/` (private links on each PC) |
 | `/home/inouelab/.claude/skills/carla-car-importer/` | car skill: `SKILL.md`, `car_guide/` (01-16), `agents/*.md` |
 | `/home/inouelab/.claude/projects/-home-inouelab-Downloads-carla/memory/` | Claude's memory notes (`MEMORY.md` index): the user's preferences and many traps. Plain Markdown: **read the index and the notes relevant to your task** |
 | `/home/inouelab/.claude/projects/-home-inouelab-Downloads-CARLA-0-9-16-PythonAPI-hil-sim/memory/` | more notes: GPU Xid crashes, CPU instability, monitors, RL workflow |
@@ -107,10 +108,12 @@ User: `inouelab` (all paths under `/home/inouelab`). OS Ubuntu 24.04, RTX 5080 +
 8. **After an import:** relaunch through the launcher (ask first), then live-check
    (traffic moving, no wrong-way, parked cars, buses, signals, walkers; camera shots)
    with the read-only scripts in `hil_sim/maps/*_live.py`.
-9. **Record every lesson:** the right guide chapter + its change log (ch. 38 for maps,
+9. **Use and update the brain** (`CARLA_CLAUDE_BRAIN/`, user rule 2026-12-01): read its notes before work; link new
+   notes into it (symlink, never big data) and run `.brain/brain.py check` after.
+10. **Record every lesson:** the right guide chapter + its change log (ch. 38 for maps,
    car_guide ch. 11 for cars), the startup guide when a feature changes, and a memory
    note for user preferences/facts (same frontmatter format; add it to `MEMORY.md`).
-10. Report honestly what was verified (with evidence) and what was not.
+11. Report honestly what was verified (with evidence) and what was not.
 
 ## 5. The map workflow (skill carla-map-generator)
 

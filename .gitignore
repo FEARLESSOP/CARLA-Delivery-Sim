@@ -128,6 +128,7 @@ desktop.ini
 # GitHub の 100 MB 上限を超えるファイル（ローカルのみ）
 # ------------------------------------------------------------
 /CarlaUE4/Content/Japan/Maps/OitaKosen/OitaKosen.uexp
+/CarlaUE4/Content/Japan/Maps/OitaStation/OitaStation.uexp
 # local safety copies / ローカルの安全用コピー
 /backup_*/
 # PasirRisTampines cooked map content (~4.6 GB, level file 877 MB > GitHub limit): rebuild with
@@ -136,3 +137,16 @@ desktop.ini
 /CarlaUE4/Content/Singapore/Static/*/PasirRisTampines/
 # chat archive with personal data: never published
 /PythonAPI/hil_sim/docs/archive/antigravity_2026-11/CHAT_COMPLETE_ARCHIVE.md
+
+# ------------------------------------------------------------
+# Obsidian brain (CARLA_CLAUDE_BRAIN): the vault's own notes, brain.py and settings are tracked;
+# Memory/ (private Claude memory notes) and Skills/ (private repo FEARLESSOP/carla-skills) are
+# links on each PC only; per-user window layout not tracked.
+# Obsidian の頭脳: Memory/（非公開メモ）と Skills/（非公開リポジトリ）は各 PC のリンクのみ
+# ------------------------------------------------------------
+/CARLA_CLAUDE_BRAIN/Memory/
+/CARLA_CLAUDE_BRAIN/Skills/
+/CARLA_CLAUDE_BRAIN/.obsidian/workspace*.json
+/CARLA_CLAUDE_BRAIN/.trash/
+/PythonAPI/hil_sim/*.prof
+/PythonAPI/hil_sim/rl_delivery/research/exp/live_compare/

@@ -30,6 +30,7 @@ from delivery.loop_prof import LOOP_PROF
 from delivery.battery import Battery
 from delivery.drone import (Sortie, Transfer, Mission, TAKEOFF, ASCEND, LAND, DESCEND, DROP)
 from delivery.wind import Drift
+from delivery import nav_record
 from delivery.drone_motion import VisualPose
 
 # the artist's drone, its rotor and a parcel that fits it (no collision)
@@ -481,9 +482,18 @@ class DroneUnit(object):
             # the nav brain flies out, drops and flies to the meeting point; holding and
             # the landing on the pod stay scripted (delivery/rl_bridge.py RLMission)
             # RL 脳が往路・投下・合流地点まで飛ぶ（待機と着陸はスクリプト）
+            rec, kw = nav_record.RECORDER, {}
+            if rec is not None:          # seeded per flight so the trip can be flown again / 再現用の乱数
+                import numpy as np
+                seed = 1000 * int(self.id) + self.trips + 1
+                kw["rng"] = np.random.default_rng(seed)
             self.flight = self.nav_bridge.create_mission(
                 start, hover_point, cruise_z, meet, meet_z, battery=self.battery.level, drain=self.bm.hover,
-                h_speed=self.h_speed, v_speed=self.v_speed, hover_s=self.hover_s, drop_height=self.drop_height)
+                h_speed=self.h_speed, v_speed=self.v_speed, hover_s=self.hover_s, drop_height=self.drop_height,
+                **kw)
+            if rec is not None:
+                rec.begin(self.id, order.id, None, self.flight, start, hover_point, cruise_z, meet, meet_z,
+                          self.battery.level, self.bm.hover, seed)
         else:
             self.flight = Mission(start, hover_point, cruise_z, meet, meet_z, h_speed=self.h_speed,
                                   v_speed=self.v_speed, hover_s=self.hover_s,
@@ -588,6 +598,13 @@ class DroneUnit(object):
                 # it was dropped and the drone counted as docked in mid-air
                 # RL 飛行自身の墜落（以前は無視され、空中で「収容」扱いになっていた）
                 rl_crash = data
+        rec = nav_record.RECORDER.get(f) if nav_record.RECORDER is not None else None
+        if rec is not None:              # flight recorder (opt-in) / 飛行記録（任意）
+            if rec.t0 is None:
+                rec.t0 = t
+            for ev, _ in evs:
+                if ev in ("delivered", "at_meet", "landed"):
+                    rec.event(t, ev)
         if getattr(f, "holding", False) and self.van is not None:
             self.note = "waiting for pod %d" % self.van.vid
         wspeed = math.hypot(*wind)
@@ -613,6 +630,13 @@ class DroneUnit(object):
         h = f.heading()
         if h is not None:
             self.yaw = h
+        if rec is not None:
+            if getattr(f, "is_rl", False):
+                rec.probe_carla(self.world, carla, t, actual)
+            if crash is not None:
+                nav_record.RECORDER.end(rec, t, "crash", crash, self.battery.level)
+            elif rec.completed or f.done:
+                nav_record.RECORDER.end(rec, t, "completed" if rec.completed else "done", "", self.battery.level)
         if crash is not None:
             events.append(("crashed", crash))
             self._crash(t, crash)

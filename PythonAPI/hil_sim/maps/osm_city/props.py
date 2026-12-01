@@ -137,7 +137,10 @@ class Props(object):
         # Japan: street trees in the pits of the main-road pavements (pavements.py) / 植樹桝の街路樹
         for pit in polys(getattr(L, "tree_pits", None)):
             c = pit.centroid
-            self.add_tree(c.x, c.y, "zelkova", self.rng.uniform(0.9, 1.1))
+            sc = self.rng.uniform(0.9, 1.1)          # drawn first: the stream stays the same / 乱数列は不変
+            if L.meta.get("layer_elevation") and self.keepout is not None and self.keepout.contains(c):
+                continue        # flyover maps: no 10-14 m zelkova crown in a deck's lanes / 高架の車線に樹冠を入れない
+            self.add_tree(c.x, c.y, "zelkova", sc)
         island_min = ISLAND_MIN_W / 2 if L.meta.get("road_fixes") else 1.2
         for p in polys(L.islands):
             if p.buffer(-island_min).is_empty:

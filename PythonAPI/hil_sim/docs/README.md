@@ -18,6 +18,7 @@ Organised 2026-11-13.
 | [`../../../CARLA_RIG_SETUP_FROM_SCRATCH.md`](../../../CARLA_RIG_SETUP_FROM_SCRATCH.md) | Every change on top of stock CARLA, rebuild from scratch, open items (sec. 9), timeline (sec. 10) / 全変更・再構築・未解決・年表 |
 | [`../../../NEW_PC_SETUP.md`](../../../NEW_PC_SETUP.md) | One-script setup of a new PC (`setup_new_pc.sh`) / 新 PC のセットアップ |
 | [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) | Symptoms, causes, fixes (GPU Xid, PRIME, frozen world, slow loops) / トラブル対処 |
+| [`PROJECT_OVERVIEW.md`](PROJECT_OVERVIEW.md) | Plain introduction to the pods, drones and what the delivery project is for / 配送プロジェクトの簡単な紹介 |
 
 ## Delivery simulation / 配送シミュレーション
 
@@ -25,6 +26,7 @@ Organised 2026-11-13.
 |---|---|
 | [`DELIVERY.md`](DELIVERY.md) | `delivery_sim.py` + `delivery/`: pods, drones, hubs, Mini Pods, charging, camera / 配送ミッション |
 | [`DELIVERY_KPI.md`](DELIVERY_KPI.md) | The pod and drone KPIs and how they are computed / 配送 KPI |
+| [`PLAYER_PROTOCOL.md`](PLAYER_PROTOCOL.md) | Playable delivery: the UDP protocol between `play_delivery.py` and `delivery_sim.py` / プレイヤーと配送シムの通信 |
 
 ## RL for the pods and drones / ポッド・ドローンの強化学習
 
@@ -36,6 +38,7 @@ Organised 2026-11-13.
 | [`../rl_delivery/HANDOFF.md`](../rl_delivery/HANDOFF.md) | Training log and requests between agents (status note on top) / 学習の引き継ぎ記録 |
 | [`NAV_FIX_BRIEF.md`](NAV_FIX_BRIEF.md) | Self-contained brief for fixing the collapsed drone navigation brain and designing its KPIs (2026-11-13) / 航法ブレイン修正と KPI 設計の依頼書 |
 | [`PAPER1_BASELINES.md`](PAPER1_BASELINES.md) | Paper 1 baselines B0–B5: definitions, status, existing data, comparison protocol (2026-11-16) / Paper 1 の比較手法と手順 |
+| [`INTERNSHIP_RL_JOURNAL_2026-11.md`](INTERNSHIP_RL_JOURNAL_2026-11.md) | Source notes for the internship monthly journal, 2026-11-09..19 / インターン月報の元メモ |
 
 ## RL for the driving study / 運転研究の強化学習（`rl/`）
 
@@ -50,7 +53,7 @@ Organised 2026-11-13.
 | Doc | What it is / 内容 |
 |---|---|
 | `../../../map_guide/README.md` | Map guide (chapters 01-39), part of the map skill / マップガイド |
-| [`../maps/queue/`](../maps/queue/) | Queued map jobs with status: 01 Pasir Ris (deferred) + brief, 02 and 03 OitaKosen (done) / マップ作業の予定 |
+| [`../maps/queue/`](../maps/queue/) | Queued map jobs with status: [01 Pasir Ris](../maps/queue/01_pasir_ris_large.md) (deferred) + [brief](../maps/queue/pasir_ris_large_BRIEF.md), [02](../maps/queue/02_oitakosen_road_edges_and_outer_barrier.md) and [03](../maps/queue/03_oitakosen_deadend_loops_HANDOFF.md) OitaKosen (done) / マップ作業の予定 |
 | `../cars/sources/<car>/survey*.md` | Per-car survey notes from the car importer / 車ごとの調査メモ |
 | [`../data/oita_bus/sources.md`](../data/oita_bus/sources.md) | Sources of the Oita bus timetables (GTFS) / バス時刻表の出典 |
 

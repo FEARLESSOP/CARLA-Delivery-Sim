@@ -2078,6 +2078,7 @@ Dates are JST.
 | 2026-11-09..13 | Google Antigravity ran the RL work (pod/drone brains, FA-RAMPPO recovery planner, CARLA bridge, hero autopilot cornering, Q/E camera); its write-ups are archived in `PythonAPI/hil_sim/docs/archive/antigravity_2026-11/` with the claims that do not match the logs |
 | 2026-11-13 | drone judder fixed: delivery loop 4 Hz → 27-30 Hz (data-returning CARLA calls wait ~30 ms when first in a tick; cached boxes, `RayWorker`, torch 1 thread; `docs/TROUBLESHOOTING.md`), `[loop]` timing lines, smoother follow camera; docs organised: index `PythonAPI/hil_sim/docs/README.md` |
 | 2026-11-22 | PasirRisTampines large map built (not yet imported): Singapore, 4.7 × 5.1 km, expressways + flyovers, LTA markings, 7 landmarks; map guide ch. 40-51 / PasirRisTampines（大きい地図）ビルド完了、未インポート |
+| 2026-12-01 | SakuragaokaV2 imported (fictional Japanese town, 530 × 430 m, curved streets, 2 overpasses, gas station, hills; `maps/synth_town_v2.py`, map guide ch. 52): Japan package, cook 0 errors / 架空の町 SakuragaokaV2 を取り込み |
 
 ---
 

@@ -62,6 +62,7 @@ import xml.etree.ElementTree as ET
 import carla
 
 GUTTER, KERB, CLEAR = 0.4, 0.2, 0.7
+FAR_SKIP = 0.35       # the far-pavement walk steps over lane-boundary gaps narrower than this / 越える隙間
 ARM_REACH = 6.0       # pole to head centre (jp_shingo.py HEAD_X; CARLA's RHT model is close) / 柱から灯器中心
 HEAD_IN = 0.5         # head centre at least this far inside the lanes / 灯器中心は車線内側へ
 CARLA_FIX = 0.7       # CheckSignalsOnRoads: moved when nearer than 0.7 lane widths / CARLA の自動移動しきい値
@@ -166,7 +167,13 @@ def choose(m, root, core, plain_stuck=()):
             elif gap is not None:
                 # across the other direction: walk to its far edge / 対向車線の外側まで
                 far = gap
-                while far < 30 and lane_at(half + far + 0.1) is not None:
+                # step over hairline gaps between adjacent lanes: on curved roads CARLA's
+                # offline get_waypoint(project_to_road=False) finds no lane on a ~0.1 m strip
+                # at a lane boundary, the walk stopped mid-carriageway and the pole spot fell
+                # on the far lane (SakuragaokaV2: 8 lights kept at the stop line); medians are
+                # >= 1 m (gap above) / 車線境界の細い隙間は越える（曲線で途中停止していた）
+                while far < 30 and (lane_at(half + far + 0.1) is not None
+                                    or lane_at(half + far + FAR_SKIP) is not None):
                     far += 0.1
                 t, kind = -(W + far + GUTTER + KERB + CLEAR), "far pavement"
             else:

@@ -388,6 +388,24 @@ Lessons that hold across the brains (evidence: `rl_delivery/research/changes.csv
 10. Algorithm notes: RecurrentPPO (memory) learnt wind compensation for route
     following (beat PID: 100 % vs 90 % finished, 0.72 vs 1.38 m, 0 vs 10 %
     crashes in full wind); SAC for continuous driving after PPO saturation.
+11. **Nav on the detailed (1 m) OitaKosen map, 2026-11-30 overnight** (`rl_delivery/results/nav_hd_overnight.md`):
+    on the 161 recorded CARLA trips re-flown in the practice world, the 1 m height map alone lifts today's brain
+    (`step_070498324`) from 135 to 142 completed (the 2 m grid caused ~6 false obstacle crashes), with no training.
+    Fine-tuning on the 1 m map did not beat that: best clean run 135, best run with CARLA-style missions 140
+    (52/59 in wind vs 46, but 8 calm trips fewer). Fine-tuned brains fly ~25 % faster on ~45 % less battery but
+    3-6 m from buildings instead of ~12 m. Needed for any fine-tune of this brain: lr <= 2e-5 and `--ent-coef 0`
+    (the default 0.005 bonus on resume and lr 1e-4 made it steadily worse). Live CARLA check 12-01 (161-162 flights each):
+    current brain 2 m map 84.2 %, 1 m map 88.2 %, best A 88.3 % (faster, less battery, better in wind), best B 81.0 %;
+    no difference significant (Fisher p >= 0.09), and the practice replay ranked A and B the wrong way round.
+    **Chosen 12-01: the default brain `step_070498324` now flies on the 1 m grid** (checkpoint JSON `heights: 1m`;
+    maps without a 1 m grid fall back to 2 m). / 12-01 決定：既定の脳は 1 m 格子で飛ぶ（1 m 格子の無い地図は 2 m）。
+    / 詳細（1 m）高さ地図での航法脳（11-30 夜）：CARLA で記録した 161 試行を練習世界で再飛行すると、地図を 1 m に
+    するだけで現行脳が 135 → 142 完了（2 m 格子の誤った障害物衝突が約 6 件）。1 m 地図での追加学習はこれを超えず、
+    最良は 135（地図のみ）と 140（CARLA 型任務あり、強風 52/59 対 46、穏やかな日は 8 少ない）。追加学習した脳は約 25 %
+    速く電池を約 45 % 節約するが、建物から 3〜6 m（現行は約 12 m）を飛ぶ。追加学習には lr 2e-5 以下と
+    `--ent-coef 0` が必要。実際の CARLA（12-01、各 161〜162 飛行）：現行脳 2 m 地図 84.2 %、1 m 地図 88.2 %、
+    最良 A 88.3 %（速く電池が少なく、強風に強い）、最良 B 81.0 %。いずれも有意差なし（Fisher p ≥ 0.09）。練習世界の再飛行は
+    A と B の順位を逆に予測した。
 
 To make these claims in a paper: rerun each as a controlled comparison with
 3–5 seeds through the experiment queue (`rl_delivery/research/README.md`),

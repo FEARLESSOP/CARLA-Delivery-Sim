@@ -2147,6 +2147,91 @@ def rl_paper2_data():
         return jsonify({"error": str(e)[:300]}), 500
 
 
+# Publication figures of the two studies (rl_delivery/figures.py): PNG 300 dpi + EPS, built on
+# request in the background; the results pages list and download them. / 論文用の図（PNG・EPS）
+FIG_DIR = os.path.join(RL_DIR, "research", "figures")
+FIG_STUDIES = ("drone_recovery", "minipod_routing")
+_fig_proc = {}
+
+
+@app.route("/rl/figures/<study>")
+def rl_figures(study):
+    """index.json of a study's figures + whether a rebuild is running. / 図の一覧と再作成の状態"""
+    if study not in FIG_STUDIES:
+        return jsonify({"error": "unknown study"}), 404
+    p = _fig_proc.get(study)
+    running = p is not None and p.poll() is None
+    idx = os.path.join(FIG_DIR, study, "index.json")
+    data = {}
+    if os.path.exists(idx):
+        try:
+            with open(idx) as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            data = {}
+    log = os.path.join(FIG_DIR, study, "build.log")
+    tail = ""
+    if os.path.exists(log):
+        with open(log, errors="replace") as f:
+            tail = f.read()[-600:]
+    return jsonify(dict(data, running=running, log=tail if not running and p is not None and p.returncode else ""))
+
+
+@app.route("/rl/figures/<study>/build", methods=["POST"])
+def rl_figures_build(study):
+    """Rebuild a study's figures from the current results (about 30 s). / 図を作り直す"""
+    if study not in FIG_STUDIES:
+        return jsonify({"error": "unknown study"}), 404
+    p = _fig_proc.get(study)
+    if p is not None and p.poll() is None:
+        return jsonify({"ok": True, "running": True})
+    os.makedirs(os.path.join(FIG_DIR, study), exist_ok=True)
+    log = open(os.path.join(FIG_DIR, study, "build.log"), "w")
+    _fig_proc[study] = subprocess.Popen([RL_PY, "-W", "ignore", "-m", "rl_delivery.figures", "--study", study],
+                                        cwd=os.path.dirname(RL_DIR), stdout=log, stderr=subprocess.STDOUT)
+    return jsonify({"ok": True, "running": True})
+
+
+@app.route("/rl/figures/<study>/file/<name>")
+def rl_figures_file(study, name):
+    """One figure file (png / eps); ?dl=1 downloads it. / 図のファイル（?dl=1 で保存）"""
+    if study not in FIG_STUDIES or "/" in name or not name.endswith((".png", ".eps")):
+        return jsonify({"error": "not found"}), 404
+    path = os.path.join(FIG_DIR, study, name)
+    if not os.path.exists(path):
+        return jsonify({"error": "not found"}), 404
+    return send_file(path, as_attachment=request.args.get("dl") == "1", download_name=name, max_age=0)
+
+
+@app.route("/rl/figures/<study>/zip")
+def rl_figures_zip(study):
+    """Every figure of a study (png + eps + captions) as one zip. / 全図を zip で"""
+    import io
+    import zipfile
+    if study not in FIG_STUDIES:
+        return jsonify({"error": "unknown study"}), 404
+    d = os.path.join(FIG_DIR, study)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            if n.endswith((".png", ".eps", ".json")):
+                z.write(os.path.join(d, n), "%s/%s" % (study, n))
+    buf.seek(0)
+    return send_file(buf, mimetype="application/zip", as_attachment=True, download_name="%s_figures.zip" % study)
+
+
+@app.route("/drone-recovery")
+def drone_recovery_page():
+    """New name of the Paper 1 page. / Paper 1 の新しい名前"""
+    return paper1_page()
+
+
+@app.route("/minipod-routing")
+def minipod_routing_page():
+    """New name of the Paper 2 page. / Paper 2 の新しい名前"""
+    return paper2_page()
+
+
 @app.route("/paper2")
 def paper2_page():
     """The Paper 2 results page (new tab). / Paper 2 結果ページ"""

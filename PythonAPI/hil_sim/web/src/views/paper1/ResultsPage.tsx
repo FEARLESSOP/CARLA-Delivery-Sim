@@ -12,6 +12,7 @@ import FadeContent from '@/components/bits/FadeContent'
 import GradientText from '@/components/bits/GradientText'
 import SpotlightCard from '@/components/bits/SpotlightCard'
 import { Bars, DotPlot, ForestPlot, LineChart, fmtN, type ForestRow } from './charts'
+import FigureGallery from '@/views/figures/FigureGallery'
 
 type World = 'v1' | 'v2'
 interface Row { world: World; method: string; seed: number | 'avg' | null; scenario: string; tag: string; n: number; [k: string]: unknown }
@@ -89,10 +90,14 @@ export default function ResultsPage() {
   const [sort, setSort] = useState<{ k: string; up: boolean }>({ k: 'method', up: true })
   const [tScen, setTScen] = useState('ALL')
   // practice world (the fast simulation) and CARLA tests are kept apart / 練習世界と CARLA を分ける
-  const [part, setPart] = useState<'practice' | 'carla'>(() => (window.location.hash === '#carla' ? 'carla' : 'practice'))
-  const choosePart = (v: string) => { setPart(v as 'practice' | 'carla'); window.location.hash = v === 'carla' ? 'carla' : '' }
+  // publication figures first (2026-11-30 redesign), then the two interactive explorers
+  // 論文用の図を先頭に、その後に 2 つの対話的な表示
+  type Part = 'figures' | 'practice' | 'carla'
+  const fromHash = (): Part => (window.location.hash === '#carla' ? 'carla' : window.location.hash === '#practice' ? 'practice' : 'figures')
+  const [part, setPart] = useState<Part>(fromHash)
+  const choosePart = (v: string) => { setPart(v as Part); window.location.hash = v === 'figures' ? '' : v }
   useEffect(() => {
-    const on = () => setPart(window.location.hash === '#carla' ? 'carla' : 'practice')
+    const on = () => setPart(fromHash())
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
@@ -194,8 +199,8 @@ export default function ResultsPage() {
           <p className="max-w-[80ch] text-sm text-fg-2">{t('p1r_sub')}</p>
           {data.missing.length > 0 && <Badge tone="warn">{t('p1r_missing', { f: data.missing.join(', ') })}</Badge>}
           <Segmented label={t('p1r_part')} value={part} onChange={choosePart}
-            options={[{ value: 'practice', label: t('p1r_part_practice') }, { value: 'carla', label: t('p1r_part_carla') }]} />
-          <p className="max-w-[90ch] text-xs text-fg-mute">{t(part === 'carla' ? 'p1r_part_carla_n' : 'p1r_part_practice_n')}</p>
+            options={[{ value: 'figures', label: t('fg_title') }, { value: 'practice', label: t('p1r_part_practice') }, { value: 'carla', label: t('p1r_part_carla') }]} />
+          <p className="max-w-[90ch] text-xs text-fg-mute">{t(part === 'carla' ? 'p1r_part_carla_n' : part === 'figures' ? 'fg_section_note' : 'p1r_part_practice_n')}</p>
           {part === 'practice' && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Headline label={t('p1r_h_b4b3')} d={d43} unit={t('p1r_per_h')} digits={2} />
             <Headline label={t('p1r_h_b4b3r')} d={d43r} unit={t('p1r_sec')} digits={0} lowerBetter />
@@ -206,6 +211,9 @@ export default function ResultsPage() {
       </header>
 
       <main className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-5 md:px-6">
+        {part === 'figures' && <Section id="figures" title={t('fg_title')}>
+          <FigureGallery study="drone_recovery" />
+        </Section>}
         {part === 'carla' && <>
         {data.carla?.length > 0 ? <Section id="carla" title={t('p1r_s_carla')} note={t('p1r_s_carla_n')}>
           <div className="overflow-x-auto">
