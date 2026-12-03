@@ -69,6 +69,7 @@ import windows_control
 import launch_options
 import pipeline_control
 import data_reports
+import research_runs
 
 
 STATE_LOCK = threading.Lock()
@@ -2220,6 +2221,100 @@ def rl_figures_zip(study):
     return send_file(buf, mimetype="application/zip", as_attachment=True, download_name="%s_figures.zip" % study)
 
 
+# Research runs (research_runs.py, docs/RESEARCH_RUNS.md): run the paper studies (practice world or CARLA)
+# as systemd user units, list them with the imported history, and serve each run's results, figures,
+# report and zip. 研究実行（研究の実行・一覧・結果・図・報告書・zip）
+@app.route("/rl/studies")
+def rl_studies():
+    """Study descriptors (methods, worlds with CARLA availability, params, metrics). / 研究の一覧"""
+    return jsonify(research_runs.studies())
+
+
+@app.route("/rl/research/resources")
+def rl_research_resources():
+    """Free memory and disk (runs folder) for the research page's "This run" bars. / 空きメモリとディスク"""
+    return jsonify(research_runs.resources())
+
+
+@app.route("/rl/runs", methods=["GET", "POST"])
+def rl_runs():
+    """GET: every run, newest first (?study=); POST: start a run {study, world, type, methods, params, name}.
+    実行の一覧（GET）と開始（POST）"""
+    if request.method == "POST":
+        reply, code = research_runs.create_run(request.get_json(silent=True) or {})
+        return jsonify(reply), code
+    study = request.args.get("study") or None
+    try:
+        return jsonify(research_runs.list_runs(study))
+    except Exception as e:                      # a half-written folder / 書き込み途中
+        return jsonify({"error": str(e)[:300]}), 500
+
+
+@app.route("/rl/runs/<rid>")
+def rl_run(rid):
+    """One run: entry + log tail, summary, paired tests, replications, figures, report. / 実行の詳細"""
+    data = research_runs.get_run(rid)
+    if data is None:
+        return jsonify({"error": "not found"}), 404
+    return jsonify(data)
+
+
+@app.route("/rl/runs/<rid>/stop", methods=["POST"])
+def rl_run_stop(rid):
+    """Stop a run's job unit. / 実行を止める"""
+    reply, code = research_runs.stop_run(rid)
+    return jsonify(reply), code
+
+
+@app.route("/rl/runs/<rid>/export", methods=["POST"])
+def rl_run_export(rid):
+    """Re-export an imported (read-only) entry: results, figures, report, in the background.
+    過去の結果を書き出し直す（バックグラウンド）"""
+    reply, code = research_runs.export_imported(rid)
+    return jsonify(reply), code
+
+
+@app.route("/rl/runs/<rid>/file/<path:rel>")
+def rl_run_file(rid, rel):
+    """A file inside the run folder (figures, CSVs, report, raw); ?dl=1 downloads it. / 実行フォルダのファイル"""
+    path = research_runs.safe_file(rid, rel)
+    if path is None:
+        return jsonify({"error": "not found"}), 404
+    return send_file(path, as_attachment=request.args.get("dl") == "1", download_name=os.path.basename(path),
+                     max_age=0)
+
+
+@app.route("/rl/runs/<rid>/zip")
+def rl_run_zip(rid):
+    """The whole run folder as one zip. / 実行フォルダ全体を zip で"""
+    buf = research_runs.zip_run(rid)
+    if buf is None:
+        return jsonify({"error": "not found"}), 404
+    return send_file(buf, mimetype="application/zip", as_attachment=True,
+                     download_name="%s.zip" % rid.split("--", 1)[-1])
+
+
+def _research_page(study=None):
+    """The research page (web/dist/research.html) with ?study=; the old results pages until it is built.
+    研究ページ（未ビルドの間は旧ページ）"""
+    page = os.path.join(WEB_DIST, "research.html")
+    if os.path.exists(page):
+        if study and request.args.get("study") != study:
+            from flask import redirect
+            return redirect("/research?study=%s" % study)
+        return send_file(page, max_age=0)
+    old = os.path.join(WEB_DIST, "paper2.html" if (study or request.args.get("study")) == "paper2" else "paper1.html")
+    if os.path.exists(old):
+        return send_file(old)
+    return "web build missing: cd web && npm run build", 404
+
+
+@app.route("/research")
+def research_page():
+    """Research runs page (?study=paper1|paper2). / 研究実行ページ"""
+    return _research_page()
+
+
 @app.route("/drone-recovery")
 def drone_recovery_page():
     """New name of the Paper 1 page. / Paper 1 の新しい名前"""
@@ -2234,21 +2329,16 @@ def minipod_routing_page():
 
 @app.route("/paper2")
 def paper2_page():
-    """The Paper 2 results page (new tab). / Paper 2 結果ページ"""
-    page = os.path.join(WEB_DIST, "paper2.html")
-    if os.path.exists(page):
-        return send_file(page)
-    return "web build missing: cd web && npm run build", 404
+    """The Paper 2 results: the research page with Paper 2 preselected (the old page until it is built).
+    Paper 2 結果（研究ページ、未ビルドなら旧ページ）"""
+    return _research_page("paper2")
 
 
 @app.route("/paper1")
 def paper1_page():
-    """The Paper 1 results page (separate entry of the web build, opened in a new tab).
-    Paper 1 結果ページ（新しいタブで開く）"""
-    page = os.path.join(WEB_DIST, "paper1.html")
-    if os.path.exists(page):
-        return send_file(page)
-    return "web build missing: cd web && npm run build", 404
+    """The Paper 1 results: the research page with Paper 1 preselected (the old page until it is built).
+    Paper 1 結果（研究ページ、未ビルドなら旧ページ）"""
+    return _research_page("paper1")
 
 
 # Timetabled buses (bus_schedule.py, run by generate_traffic on OitaStation):

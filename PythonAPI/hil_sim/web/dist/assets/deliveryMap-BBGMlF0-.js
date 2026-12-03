@@ -1,0 +1,1 @@
+import{n as e}from"./preload-helper-Bmlayfrm.js";var t=null;function n(n){if(t&&t.name===n)return t.p;let r=e(`/delivery/map`);return t={name:n,p:r},r.catch(()=>{t&&t.p===r&&(t=null)}),r}export{n as t};

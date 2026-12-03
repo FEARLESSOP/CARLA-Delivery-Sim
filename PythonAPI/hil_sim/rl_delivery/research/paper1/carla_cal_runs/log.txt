@@ -1,0 +1,5 @@
+12-03 08:18:59 relaunch requested: --drone-prob 0.6 --seed 40 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 --pod-keeps-working speed 2.0
+12-03 08:20:15 run B0 (ckpt seed 0) started: pid 3041574, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261203_082006
+12-03 08:42:57 run B0 seed 40: done (23.0 wall min)
+12-03 08:43:05 seed 40 finished: 1 ok
+12-03 08:43:05 ALL_DONE

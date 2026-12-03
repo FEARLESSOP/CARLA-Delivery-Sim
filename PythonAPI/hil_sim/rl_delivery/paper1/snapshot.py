@@ -34,13 +34,17 @@ from rl_delivery.paper1 import world as W1
 
 CKPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "checkpoints", "paper1")
 STATE_ROOM_S = 2400.0          # keep the practice clock this far from its 3 h end / 練習世界の終了まで残す時間
+# methods whose imagined futures use the CARLA calibration (snapshot "cal", 2026-12-03): the rollout methods.
+# The others only read the state now, which is unchanged. / CARLA 較正を使う手法（ロールアウト手法のみ）
+CAL_METHODS = ("B4", "B4F", "B4S", "B4FS", "B5")
+PLAN_SNAP_M = 30.0             # a pod order this close to a plan stop is delivered there / 停車地での配達とみなす距離
 
 
 def checkpoint_for(method, seed, world="v2"):
-    """The trained network a method needs (B4 runs on B2), or None. / 必要な学習済みモデル"""
-    if method not in ("B1", "B2", "B3", "B4"):
+    """The trained network a method needs (B4 runs on B2, B4F on B3), or None. / 必要な学習済みモデル"""
+    if method not in ("B1", "B2", "B3", "B4", "B4F", "B4S", "B4FS"):
         return None
-    net = "B2" if method == "B4" else method
+    net = {"B4": "B2", "B4F": "B3", "B4S": "B2", "B4FS": "B3"}.get(method, method)   # B4(S) on B2, B4F(S) on B3
     sub = ["v2"] if world == "v2" else []
     path = os.path.join(CKPT, *sub, net, "s%d" % int(seed), "final.zip")
     if not os.path.exists(path):
@@ -57,6 +61,7 @@ class SnapshotPlanner(object):
         self.method_name, self.zone, self.world_name = method, int(zone), world
         self.method = make_method(method, checkpoint_for(method, ckpt_seed, world), world=world)
         self.w = W1.Paper1World(scenario=scenario, world=world, area=[self.zone], zone=self.zone, rate=rate)
+        self._sc0 = dict(self.w.sc)     # the scenario settings, restored at every build / 毎回戻すシナリオ設定
         self.seed = int(seed)
         self.n = 0
 
@@ -82,6 +87,14 @@ class SnapshotPlanner(object):
         if ps0.get("pod_share") is not None:
             w.pod_share = float(ps0["pod_share"])
         w.reset(seed=self.seed * 100003 + self.n)
+        w.sc = dict(self._sc0)
+        # CARLA calibration (rollout methods only): measured constants + the live pod's plan
+        # CARLA 較正（ロールアウト手法のみ）：実測定数と実機ポッドの計画
+        cal = snap.get("cal") if self.method_name in CAL_METHODS else None
+        w.cal = dict(cal) if cal else None
+        w.land_s = float(cal["land_s"]) if cal else F.LAND_S
+        if cal:
+            w.sc = dict(w.sc, traffic=float(w.sc.get("traffic", 1.0)) * float(cal["time_x"]))
         t = float(np.clip(float(snap.get("t", 0.0)) % F.EP_S, 60.0, F.EP_S - STATE_ROOM_S))
         w.t = t
         wind = snap.get("wind", 0.0)
@@ -94,16 +107,45 @@ class SnapshotPlanner(object):
         pod["node"] = self._node(ps["pos"])
         pod["pos"] = np.array(ps["pos"][:2], float)
         pod["batt"] = float(ps.get("batt", 80.0))
-        pod.update(drive=None, dwell=0.0, charging=None, stranded=False, busy_until=t, pad_free_t=0.0)
+        pod.update(drive=None, dwell=0.0, charging=None, stranded=False, busy_until=t, pad_free_t=0.0, plan=None)
         meet = ps.get("meet")
         pod["meet_node"] = self._node(meet) if meet is not None else pod["node"]
         pod["meet"] = w.xy[pod["meet_node"]].copy()
-        if ps.get("driving_to") is not None:
+        plan_xy = []
+        if cal and meet is not None:
+            # the live plan: drone launches left at this stop (pod parked), then the meeting stop and the
+            # stops after it / 実機計画：この停車地で残る発進（停車中）、その後に合流地点と以降の停車地
+            plan_xy = [list(meet[:2])] + [list(x[:2]) for x in (ps.get("next_stops") or [])]
+            nodes, xy_i = [], []                      # xy_i: plan stop index of each xy / 各地点の停車地番号
+            for xy in plan_xy:
+                n = self._node(xy)
+                if not nodes or nodes[-1] != n:
+                    nodes.append(n)
+                xy_i.append(len(nodes) - 1)
+            parked = ps.get("driving_to") is None
+            if parked:                                  # on the road node, so drones can land on it / 着陸できるようノード上に
+                pod["pos"] = w.xy[pod["node"]].copy()
+            left = sum(1 for o in snap.get("orders", []) if o.get("kind") == "drone") if parked else 0
+            pod["plan"] = {"stops": nodes, "i": 0, "here": False, "worked": False, "launch_left": left,
+                           "start": pod["node"], "orders": {}}
+            if parked and pod["node"] == nodes[0] and left == 0:
+                pod["plan"].update(here=True, worked=True)      # already at the meeting stop / 合流地点に到着済み
+            if not parked and self._node(ps["driving_to"]) == nodes[0]:
+                w._drive(pod, nodes[0], "plan")                 # road time from the calibrated speed / 較正速度
+                pod["pad_free_t"] = t + pod["drive"]["dur"] + float(cal["arrive_s"])
+        if ps.get("driving_to") is not None and pod["drive"] is None:
             w._drive(pod, self._node(ps["driving_to"]), "meet")
             if ps.get("eta_s") is not None:
                 pod["drive"]["t_left"] = pod["drive"]["dur"] = max(5.0, float(ps["eta_s"]))
         nxt = ps.get("next_stop")
         w.next_stop_override = self._node(nxt) if nxt is not None else None
+        # the live pod's upcoming stops (B4S / B4FS's stop after next) / 実機の予定停車地
+        # (an empty list = the plan has no stop to meet at: no locker stand-ins for the scheduler)
+        # （空 = 合流できる停車地なし。計画手法には練習世界のロッカーで代用しない）
+        if self.method_name in ("B4S", "B4FS") and "next_stops" in ps:
+            w.next_stops_override = [self._node(x) for x in ps["next_stops"]]
+        else:
+            w.next_stops_override = [self._node(x) for x in ps["next_stops"]] if ps.get("next_stops") else None
         rules = ps.get("rules") or {}                      # the live pod's charging rules / 実機の充電規則
         w.pod_low_out = rules.get("critical")
         w.pod_low_home = rules.get("low")
@@ -117,6 +159,10 @@ class SnapshotPlanner(object):
             if o.get("kind") == "pod" and lk:
                 oo["kind"], oo["locker"] = "f2f", min(lk, key=lambda i: math.dist(w.lockers[i]["xy"], xy))
             w.orders[w.oid] = oo
+            if pod.get("plan") is not None and o.get("kind") == "pod":
+                near = [j for j, s_xy in enumerate(plan_xy) if math.dist(s_xy, xy) <= PLAN_SNAP_M]
+                if near:                                    # delivered at that plan stop / その停車地で配達
+                    pod["plan"]["orders"].setdefault(xy_i[near[0]], []).append(w.oid)
             w.oid += 1
         for st in w.stations:
             st["slots"] = [None] * len(st["slots"])
@@ -173,9 +219,10 @@ class SnapshotPlanner(object):
         opt, info = self.method.decide(w, d)
         kind, i = opt
         if kind == "pod":
-            nxt = w._next_stop(w.pods[0]) if i == 1 else None
-            if i == 1 and nxt is not None:
-                return {"kind": "pod_next", "station": None, "xy": [float(v) for v in w.xy[nxt]], "info": info}
+            nxt = w._next_stop(w.pods[0], i) if i >= 1 else None
+            if i >= 1 and nxt is not None:
+                return {"kind": "pod_next" if i == 1 else "pod_next2", "station": None,
+                        "xy": [float(v) for v in w.xy[nxt]], "info": info}
             return {"kind": "pod", "station": None, "xy": [float(v) for v in w._pod_target(w.pods[0])], "info": info}
         st = w.stations[i]
         return {"kind": "station", "station": int(i), "xy": [float(v) for v in st["pads"][0]], "info": info}

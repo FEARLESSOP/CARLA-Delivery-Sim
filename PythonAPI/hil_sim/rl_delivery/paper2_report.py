@@ -43,11 +43,15 @@ def _num(v):
         return v if v not in ("", None) else None
 
 
-def evaluate(n=30, map_name=None, dists=DISTS):
-    """Latest porter checkpoint and the rule baseline on the same trips. / 最新ブレインと基準を同じ試験で"""
+def evaluate(n=30, map_name=None, dists=DISTS, ckpt=None, rule=True, out_file=None, brain=True):
+    """Latest porter checkpoint and the rule baseline on the same trips. ``ckpt`` evaluates that
+    checkpoint instead of the latest, ``brain=False`` / ``rule=False`` skip the brain / the rule, ``out_file`` saves the JSON there
+    instead of research/paper2/eval_<stamp>.json (research_runs / run_job.py use these).
+    最新ブレインと基準を同じ試験で。ckpt で別のチェックポイント、rule=False で基準を省略、out_file で保存先を指定。"""
     from rl_delivery.env_porter import MODES, rule_policy, env_for
     from rl_delivery.train import CKPT
-    ck = sorted(glob.glob(os.path.join(CKPT, "porter", "step_*.zip")), key=os.path.getmtime)
+    ck = [] if not brain else [ckpt] if ckpt else \
+        sorted(glob.glob(os.path.join(CKPT, "porter", "step_*.zip")), key=os.path.getmtime)
     model, ck_name, steps = None, None, None
     if ck:
         from sb3_contrib import RecurrentPPO
@@ -61,7 +65,7 @@ def evaluate(n=30, map_name=None, dists=DISTS):
     map_name = map_name or "OitaKosen"
     stamp = time.strftime("%Y%m%d_%H%M%S")   # seconds: two runs in a minute must not overwrite / 同じ分でも上書きしない
     rows = []
-    for method in (["porter_rl"] if model is not None else []) + ["rule"]:
+    for method in (["porter_rl"] if model is not None else []) + (["rule"] if rule else []):
         for dist in dists:
             env = env_for(model if method == "porter_rl" else None, map_name, seed=9000, dist=dist)
             acc = {m: [] for m in MODES}
@@ -97,8 +101,9 @@ def evaluate(n=30, map_name=None, dists=DISTS):
                              "time_s": round(sum(i["steps"] for i in infos) * 0.25 / q, 1)})
             print("[paper2] %s %3d m: success %.0f%%" % (method, dist,
                   100 * next(r["success"] for r in rows[::-1] if r["job"] == "all")), flush=True)
-    os.makedirs(OUT, exist_ok=True)
-    with open(os.path.join(OUT, "eval_%s.json" % stamp), "w") as f:
+    out_file = out_file or os.path.join(OUT, "eval_%s.json" % stamp)
+    os.makedirs(os.path.dirname(out_file), exist_ok=True)
+    with open(out_file, "w") as f:
         json.dump({"eval": stamp, "map": map_name, "checkpoint": ck_name, "steps": steps, "n": n, "rows": rows}, f, indent=1)
     return rows
 

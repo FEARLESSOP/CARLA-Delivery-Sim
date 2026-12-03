@@ -44,13 +44,18 @@ EP_COLS = ["method", "scenario", "seed", "sim_hours", "orders", "delivered", "de
            "wait_drone_min", "wh_per_parcel", "empty_return_km", "crashes", "flights", "pod_stranded",
            "waiting_orders_end", "fallbacks", "hover_rule_station", "infeasible_picks", "decisions",
            "latency_mean_ms",
-           "latency_p95_ms", "pred_ready_mae_s", "wall_s"]
+           "latency_p95_ms", "pred_ready_mae_s", "wall_s",
+           "to_next2", "pod_wait_min", "order_wait_min",     # 2026-12-02: fleet measurements / 艦隊の計測
+           # the six evaluation points (2026-12-02) / 6 つの評価観点
+           "ontime30_share", "drops", "recovery_fail_share", "unresolved_share", "drone_wh_per_delivery",
+           "fleet_wh_per_delivery", "deadline_miss_share", "stress"]
 SUMMARY_METRICS = ["delivered_per_h", "ontime15_per_h", "ontime30_per_h", "ontime60_per_h", "lead_mean_s",
                    "lead_p95_s", "ready_time_mean_s", "ready_time_p95_s", "recovery_failure_rate",
                    "pad_conflicts", "charger_conflicts", "wait_drone_min", "wh_per_parcel",
                    "empty_return_km", "to_station", "fallbacks", "infeasible_picks", "latency_mean_ms",
                    "latency_p95_ms",
-                   "pred_ready_mae_s"]
+                   "pred_ready_mae_s", "ontime30_share", "recovery_fail_share", "unresolved_share",
+                   "drone_wh_per_delivery", "fleet_wh_per_delivery", "deadline_miss_share"]
 
 
 def hover_rule(world, d):
@@ -65,13 +70,13 @@ def hover_rule(world, d):
 
 
 def run_episode(method_name, scenario, seed, log_decisions=True, checkpoint=None, method=None, pads=None,
-                profile="v1", area=None, rate=None, meet=None, pod_share=0.0, world="v1", record=None):
+                profile="v1", area=None, rate=None, meet=None, pod_share=0.0, world="v1", record=None, stress=None):
     """One full episode; returns (episode row, decision records). ``method`` may
     be given directly (a trained model during training). / 1 エピソード"""
     if method is None:
         method = make_method(method_name, checkpoint, world=world)
     world = W1.Paper1World(scenario=scenario, seed=seed, pads=pads, profile=profile, area=area, rate=rate,
-                           meet=meet, pod_share=pod_share, world=world)
+                           meet=meet, pod_share=pod_share, world=world, stress=stress)
     world.reset(seed=seed)
     if record is not None:
         # watch mode: frames every tick (5 s) and the event list / ウォッチ用の記録
@@ -102,7 +107,7 @@ def run_episode(method_name, scenario, seed, log_decisions=True, checkpoint=None
             ms = (time.perf_counter() - t0) * 1000.0
             lat.append(ms)
             world.recover(d, opt)
-            chosen = ("pod" if opt[1] == 0 else "pod_next") if opt[0] == "pod" else "station%d" % opt[1]
+            chosen = ("pod", "pod_next", "pod_next2")[opt[1]] if opt[0] == "pod" else "station%d" % opt[1]
             world._event("recover", drone=d["id"], kind=chosen)
             rec = {"method": method_name, "scenario": scenario, "eval_seed": seed, "t": round(world.t, 1),
                    "drone": d["id"], "batt": round(d["batt"], 1), "chosen": chosen, "latency_ms": round(ms, 3),
@@ -126,15 +131,17 @@ def run_episode(method_name, scenario, seed, log_decisions=True, checkpoint=None
     row = dict(k, method=method_name, scenario=scenario, seed=seed, decisions=len(decisions),
                latency_mean_ms=float(np.mean(lat)) if lat else None,
                latency_p95_ms=float(np.percentile(lat, 95)) if lat else None,
+               deadline_miss_share=(sum(1 for x in lat if x > W1.DECISION_DEADLINE_S * 1000.0) / len(lat)) if lat else None,
+               stress=";".join("%s=%s" % kv for kv in sorted((stress or {}).items())),
                pred_ready_mae_s=float(np.mean(errs)) if errs else None,
                wall_s=round(time.time() - t_wall, 1))
     return row, (decisions if log_decisions else [])
 
 
 def _job(args):
-    name, scen, seed, ckpt, pads, profile, area, rate, meet, pod_share, world = args
+    name, scen, seed, ckpt, pads, profile, area, rate, meet, pod_share, world, stress = args
     return run_episode(name, scen, seed, checkpoint=ckpt, pads=pads, profile=profile, area=area, rate=rate,
-                       meet=meet, pod_share=pod_share, world=world)
+                       meet=meet, pod_share=pod_share, world=world, stress=stress)
 
 
 # two-sided 95 % Student-t critical values, df 1..30 (beyond: 1.96 + small-df term)
@@ -175,15 +182,20 @@ def main():
     ap.add_argument("--meet", default="", help="diagnostic meeting point: 0 | 1 | 2 | best (default: the rule) / 合流地点")
     ap.add_argument("--scenarios", default=",".join(W1.SCENARIOS))
     ap.add_argument("--seeds", type=int, default=30)
+    ap.add_argument("--first-seed", type=int, default=SEED0,
+                    help="first paired test day (default 1000, the published runs) / 最初の試験日のシード")
     ap.add_argument("--workers", type=int, default=12)
+    ap.add_argument("--stress", default="", help='stress settings, e.g. "rate_x=1.5,burst=3,fc_err=0.2,outage_n=2" '
+                                                 '(evaluation point 6) / 負荷設定')
     ap.add_argument("--out", default=OUT)
     a = ap.parse_args()
     scen = [s for s in a.scenarios.split(",") if s]
     os.makedirs(a.out, exist_ok=True)
     area = [int(z) for z in a.area.split(",") if z] or None
     meet = (a.meet if a.meet == "best" else int(a.meet)) if a.meet else None
-    jobs = [(a.method, s, SEED0 + k, a.checkpoint, a.pads or None, a.profile, area, a.rate or None, meet,
-             a.pod_share, a.world)
+    stress = {k: float(v) for k, v in (kv.split("=") for kv in a.stress.split(",") if kv)} or None
+    jobs = [(a.method, s, a.first_seed + k, a.checkpoint, a.pads or None, a.profile, area, a.rate or None, meet,
+             a.pod_share, a.world, stress)
             for s in scen for k in range(a.seeds)]
     t0 = time.time()
     with Pool(a.workers) as pool:
@@ -211,9 +223,9 @@ def main():
         json.dump({"method": a.method, "checkpoint": a.checkpoint, "pads_per_station": a.pads or None,
                    "profile": a.profile, "profile_values": W1.PROFILES[a.profile], "area": area,
                    "rate_override": a.rate or None, "meet": meet,
-                   "pod_share": a.pod_share, "world": a.world, "world_preset": W1.WORLDS[a.world],
+                   "pod_share": a.pod_share, "world": a.world, "world_preset": W1.WORLDS[a.world], "stress": stress,
                    "scenarios": {s: W1.SCENARIOS[s] for s in scen},
-                   "seeds": [SEED0, SEED0 + a.seeds - 1], "episode_s": F.EP_S, "zone": W1.PAPER1_ZONE,
+                   "seeds": [a.first_seed, a.first_seed + a.seeds - 1], "episode_s": F.EP_S, "zone": W1.PAPER1_ZONE,
                    "ready_pct": W1.READY_PCT, "reserve_pct": W1.RESERVE_PCT,
                    "station_charge_to": W1.STATION_CHARGE_TO, "est_margin": W1.EST_MARGIN,
                    "on_time_s": W1.ON_TIME_S, "drones": F.N_PER_POD, "land_s": F.LAND_S,

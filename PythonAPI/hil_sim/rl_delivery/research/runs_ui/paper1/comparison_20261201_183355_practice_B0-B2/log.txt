@@ -1,0 +1,17 @@
+12-01 18:34:00 run paper1--comparison_20261201_183355_practice_B0-B2: paper1 practice comparison, methods B0,B2
+12-01 18:34:00 $ /home/inouelab/Downloads/CARLA_0.9.16/carla-venv/bin/python -W ignore -m rl_delivery.paper1.evaluate --method B0 --world v2 --scenarios S1_normal --seeds 2 --workers 2 --out /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/rl_delivery/research/runs_ui/paper1/comparison_20261201_183355_practice_B0-B2/raw --tag B0_v2
+[paper1] B0: 2 episodes in 1 s -> /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/rl_delivery/research/runs_ui/paper1/comparison_20261201_183355_practice_B0-B2/raw
+12-01 18:34:01 $ /home/inouelab/Downloads/CARLA_0.9.16/carla-venv/bin/python -W ignore -m rl_delivery.paper1.evaluate --method B2 --world v2 --scenarios S1_normal --seeds 2 --workers 2 --out /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/rl_delivery/research/runs_ui/paper1/comparison_20261201_183355_practice_B0-B2/raw --tag B2_s0_v2 --checkpoint rl_delivery/checkpoints/paper1/v2/B2/s0/final.zip
+[paper1] B2: 2 episodes in 3 s -> /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/rl_delivery/research/runs_ui/paper1/comparison_20261201_183355_practice_B0-B2/raw
+Traceback (most recent call last):
+  File "/home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/rl_delivery/research/run_job.py", line 766, in main
+    export(cfg, d)
+  File "/home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/rl_delivery/research/run_job.py", line 733, in export
+    figs = make_figures(cfg, data, d)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/rl_delivery/research/run_job.py", line 340, in make_figures
+    "Mean of every metric per method; error bars are 95 % confidence intervals over the %ss." % rep_word)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~
+TypeError: %c requires int or char
+12-01 18:34:14 run paper1--comparison_20261201_183355_practice_B0-B2: paper1 practice comparison, methods B0,B2
+12-01 18:34:18 exported: 2 methods, 22 figures

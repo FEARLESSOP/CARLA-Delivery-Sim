@@ -772,7 +772,7 @@ function Paper1Watch() {
         <Select label={`${t('p1_b')} · ${t('p1_method')}`} value={mb} options={methodOpts} onChange={setMb} />
         <Select label={`${t('p1_b')} · ${t('p1_seed')}`} value={sb} options={seedOpts} onChange={setSb} />
         <div className="flex items-end gap-2"><Button variant="primary" busy={busy} onClick={record}>{busy ? t('tr_recording') : t('tr_record')}</Button>
-          <a href="/paper1" target="_blank" rel="noopener" title={t('p1r_open_title')}
+          <a href="/research?study=paper1" target="_blank" rel="noopener" title={t('p1r_open_title')}
             className="inline-flex h-9 items-center rounded-lg border border-accent/50 px-3 text-sm text-accent hover:bg-accent/10">{t('p1r_open')}</a></div>
       </div>
       {busy && slow && <Badge tone="info">{t('p1_slow')}</Badge>}

@@ -66,9 +66,9 @@ SCHEMA = [
      "choices": ["off", "latest"], "group": "delivery", "label": "Pod RL driving",
      "help": "drive LastMile pods with the trained SAC brain (off: BasicAgent)", "live": "live"},
     {"key": "paper1_recovery", "flag": "--paper1-recovery", "type": "choice", "default": "off",
-     "choices": ["off", "B0", "B1", "B2", "B3", "B4", "B5"], "group": "delivery", "label": "Drone after drop: code or AI",
+     "choices": ["off", "B0", "B1", "B2", "B3", "B4", "B4F", "B4S", "B4FS", "B5"], "group": "delivery", "label": "Drone after drop: code or AI",
      "help": "where each drone goes after its drop (pod, the pod's next stop or a charger), "
-             "decided by a Paper 1 method (B4 = proposed; off: the sim's own rule)", "live": "live"},
+             "decided by a Paper 1 method (B4FS = FA-RAMPPO-S, proposed, and B4S = RAMPPO-S: fleet-aware recovery scheduling on B3 / B2; B4F = FA-RAMPPO; B4 = RAMPPO, without forecast inputs; off: the sim's own rule)", "live": "live"},
     {"key": "paper1_seed", "flag": "--paper1-seed", "type": "choice", "default": "0",
      "choices": ["0", "1", "2"], "group": "delivery", "label": "Paper 1 training seed",
      "help": "which trained network B1-B4 use (B4 runs on that seed's B2)", "live": "live"},

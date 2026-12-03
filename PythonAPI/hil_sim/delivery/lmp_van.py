@@ -166,8 +166,9 @@ class LmpVanMixin(object):
             if zs.air and zs.air.blocked(nxt.location):
                 return stop      # drones never wait over a no-fly zone / 区域上では待たない
             mine = zs.meet_of(self.vid)
-            if mine and not any(math.hypot(nxt.location[0] - p[0], nxt.location[1] - p[1])
-                                <= zones.MEET_SNAP for p in mine):
+            keeps = getattr(getattr(self, "args", None), "pod_keeps_working", False)
+            if mine and not keeps and not any(math.hypot(nxt.location[0] - p[0], nxt.location[1] - p[1])
+                                              <= zones.MEET_SNAP for p in mine):
                 return stop      # only at the user's meeting points / 指定の合流地点のみ
         return nxt if nxt is not None and nxt.kind == FACE_TO_FACE else stop
 

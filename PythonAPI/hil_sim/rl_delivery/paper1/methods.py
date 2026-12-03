@@ -109,12 +109,12 @@ class AlwaysPodDiagnostic(object):
 
 METHODS = {"B0": B0NearestFeasibleQueue, "POD": AlwaysPodDiagnostic}
 LEARNED = ("B1", "B2", "B3")
-ROLLOUT = ("B4", "B5")
+ROLLOUT = ("B4", "B4F", "B4S", "B4FS", "B5")
 
 
 def make_method(name, checkpoint=None, world="v1"):
     """B0 / POD by name; B1-B3 need a checkpoint (path or model); B4 needs a B2
-    checkpoint, B5 none. / 手法を作る"""
+    checkpoint, B4F a B3 checkpoint, B5 none. / 手法を作る"""
     if name in ROLLOUT:
         from rl_delivery.paper1.rollout import make_rollout_method
         return make_rollout_method(name, checkpoint, world_name=world)

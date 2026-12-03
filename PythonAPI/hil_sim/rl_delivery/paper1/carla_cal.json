@@ -1,0 +1,18 @@
+{
+ "launch_s": 40.4,
+ "stop_s": 22.1,
+ "arrive_s": 32.8,
+ "land_s": 20.8,
+ "time_x": 1.761,
+ "n": {
+  "launch_s": 16,
+  "stop_s": 7,
+  "arrive_s": 4,
+  "land_s": 13,
+  "legs": 21
+ },
+ "runs": [
+  "20261203_082006"
+ ],
+ "note": "measured on a calibration seed outside the test seeds / \u8a66\u9a13\u5916\u306e\u8f03\u6b63\u7528\u30b7\u30fc\u30c9\u3067\u5b9f\u6e2c (rl_delivery/research/paper1/carla_calibrate.py)"
+}

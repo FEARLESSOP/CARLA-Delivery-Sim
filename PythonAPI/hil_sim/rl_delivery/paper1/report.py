@@ -31,12 +31,13 @@ WORLDS = {
     "v2": {"B0": ["B0_v2"], "POD": ["POD_v2"], "B1": ["B1_s%d_v2" % s for s in range(3)],
            "B2": ["B2_s%d_v2" % s for s in range(3)], "B3": ["B3_s%d_v2" % s for s in range(3)],
            "B4": ["B4_s%d_v2" % s for s in range(3)], "B4conf": ["B4conf_s%d_v2" % s for s in range(3)],
-           "B5": ["B5_v2"]},
+           "B4F": ["B4F_s%d_v2" % s for s in range(3)], "B5": ["B5_v2"]},
     "v1": {"B0": ["B0"], "B1": ["B1_s%d" % s for s in range(3)], "B2": ["B2_s%d" % s for s in range(3)],
            "B3": ["B3_s%d" % s for s in range(3)]},
 }
 PAIRS = {"v2": [("B4", "B3"), ("B4", "B2"), ("B4", "B5"), ("B4", "B4conf"), ("B4conf", "B3"), ("B5", "B3"),
-                ("B5", "B2"), ("B3", "B2"), ("B2", "B1")],
+                ("B5", "B2"), ("B3", "B2"), ("B2", "B1"),
+                ("B4F", "B3"), ("B4F", "B4"), ("B4F", "B2"), ("B4F", "B5"), ("B4F", "B0")],   # B4F: B4 on B3
          "v1": [("B3", "B2"), ("B2", "B1")]}
 CHECKS = [   # world-design checks (docs/PAPER1_BASELINES.md 3b) / 世界設計の確認
     {"id": "v1", "label": "Original world (v1)", "detail": "zone 1, drone-only, 16 orders/h, 3 pads, placeholder hardware",

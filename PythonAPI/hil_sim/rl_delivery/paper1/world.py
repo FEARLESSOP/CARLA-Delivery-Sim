@@ -80,7 +80,19 @@ WORLDS = {
     "v2": {"pads": 1, "profile": "typical", "area": [1, 3], "rate": 25.0, "pod_share": 0.4,
            "meet_choice": True, "pod_fix": True},
 }
+STOP_WORK_S = 60.0      # estimate of a locker stop's work, for the stop-after-next forecast / 停車地作業の見積り
+STRESS_KEYS = ("rate_x", "burst", "fc_err", "outage_n")
+FOLLOW_UP_S = 1800.0    # evaluation point 3: a drop not ready (nor failed) this long after it is "unresolved" / 未解決の判定時間
+DECISION_DEADLINE_S = 2.0   # evaluation point 5: a recovery decision must be made within this (wall s) / 判断期限
 POD_LOW = 40.0          # v2 pod rule: below this the pod gathers its drones and charges / 低電池しきい値
+# CARLA calibration (2026-12-03): when the CARLA bridge rebuilds the world for a rollout method (B4*, B5) it
+# gives the live pod's real plan (its drone launches still to do at this stop, then its stops in order) and
+# measured CARLA constants; the copy's pod then follows that plan (launch_s per drone, stop_s of work at each
+# stop, waits at the meeting stop for its drones, landings start arrive_s after it arrives and come land_s
+# apart, road times x time_x) instead of the practice pod rule. Unset in the practice world (no change there).
+# CARLA 較正：ブリッジが実機ポッドの計画（この停車地で残る発進、その後の停車地の順）と CARLA の実測定数を渡すと、
+# 複製のポッドは練習世界のルールではなくその計画に従う。練習世界では未設定（変化なし）。
+PLAN_ACT = -7           # pod action "follow the live plan" (only with a plan) / 実機計画に従う行動
 
 
 def path_len(world, a, b):
@@ -90,12 +102,14 @@ def path_len(world, a, b):
 
 
 class Paper1World(F.Fleet):
+    land_s = F.LAND_S       # one landing on the roof pad (CARLA calibration may set it) / 1 機の収容時間
+    cal = None              # CARLA calibration constants (CARLA bridge only) / CARLA 較正の定数
     """The fleet world with Paper 1's scope, queues and measurements.
     Paper 1 の範囲・待ち行列・評価指標を持つ艦隊世界。"""
 
     def __init__(self, map_name="OitaKosen", seed=None, scenario="S1_normal", zone=PAPER1_ZONE, pads=None,
                  profile="v1", area=None, rate=None, meet=None, pod_share=0.0, world="v1",
-                 meet_choice=None, pod_fix=None):
+                 meet_choice=None, pod_fix=None, stress=None):
         pre = WORLDS[world]                                     # explicit arguments win / 明示の引数が優先
         pads = pads if pads is not None else pre.get("pads")
         profile = pre.get("profile", profile) if profile == "v1" else profile
@@ -109,6 +123,19 @@ class Paper1World(F.Fleet):
         if scenario not in SCENARIOS:
             raise ValueError("unknown scenario %r / 不明なシナリオ" % scenario)
         self.scenario, self.sc, self.zone_id = scenario, SCENARIOS[scenario], zone
+        # stress settings (2026-12-02, evaluation point 6: scalability and robustness), on top of the
+        # scenario: rate_x = demand multiplier; burst = orders per arrival (simultaneous returns follow);
+        # fc_err = forecast error (SD of the relative error in the travel-time, demand and wind forecasts the
+        # methods use; the true world is unchanged); outage_n = chargers out of service for the whole day
+        # 負荷設定（評価観点 6）：需要倍率・同時注文数・予測誤差（手法が使う予測だけ）・停止する充電器の数
+        self.stress = dict(stress or {})
+        unknown = set(self.stress) - set(STRESS_KEYS)
+        if unknown:
+            raise ValueError("unknown stress setting(s) %s / 不明な負荷設定" % sorted(unknown))
+        if self.stress.get("burst"):
+            self.sc = dict(self.sc, burst=int(self.stress["burst"]))
+        if self.stress.get("outage_n"):
+            self.sc = dict(self.sc, outage=(0.0, 10 * 3600.0))
         # usable charging pads per station: None = every deck pad of the map (3); 1 = the
         # guide's pad-count ablation, where chargers fill and queue / 局あたりの使用パッド数
         self.pads = pads
@@ -148,7 +175,7 @@ class Paper1World(F.Fleet):
         if seed is not None:
             self.rng = np.random.default_rng(seed)
         sc = self.sc
-        self.rate = float(self.rate_override or sc["rate"])
+        self.rate = float(self.rate_override or sc["rate"]) * float(self.stress.get("rate_x", 1.0))
         self.t = 0.0
         self.wind = Wind(self.rng, max_mean=sc.get("wind_mean", 12.0), max_gust=sc.get("wind_gust", 15.0),
                          level=1.0, grid=self.grid)
@@ -175,11 +202,22 @@ class Paper1World(F.Fleet):
             st["queue"] = []
             st["bay"] = None
         self.outage_station = None
+        self.outage_stations = set()
         if "outage" in sc:
-            # the station nearest the zone's centre goes out / ゾーン中心に最も近い局が停止
+            # the station nearest the zone's centre goes out (stress outage_n: the n nearest)
+            # ゾーン中心に最も近い局が停止（負荷設定では近い順に n 局）
             r = self.zones[z]
             c = ((r["x0"] + r["x1"]) / 2.0, (r["y0"] + r["y1"]) / 2.0)
-            self.outage_station = min(range(len(self.stations)), key=lambda i: math.dist(self.stations[i]["xy"], c))
+            near = sorted(range(len(self.stations)), key=lambda i: math.dist(self.stations[i]["xy"], c))
+            self.outage_station = near[0]
+            self.outage_stations = set(near[:max(1, int(self.stress.get("outage_n", 1)))])
+        # forecast error: what the methods believe, drawn once per day from its own generator (the
+        # world's random sequence and the pairing of days stay unchanged) / 予測誤差（日ごと、別の乱数）
+        e = float(self.stress.get("fc_err", 0.0))
+        self.belief = {"traffic": 1.0, "rate": 1.0, "wind": 1.0}
+        if e > 0:
+            g = np.random.default_rng((0 if seed is None else int(seed)) * 7919 + 104729)
+            self.belief = {k: float(np.clip(1.0 + e * g.normal(), 0.3, 3.0)) for k in self.belief}
         self.decisions, self.requests, self.events = [], [], []
         self.k = {"delivered_f2f": 0, "delivered_drone": 0, "lead": [], "crash": 0, "crash_why": {},
                   "flights": 0, "landing": [], "hover_s": 0.0, "swaps": 0, "recoveries": 0,
@@ -187,14 +225,15 @@ class Paper1World(F.Fleet):
                   "parcels_lost": 0, "takeoff_crash": 0, "station_visits": 0}
         self.p1 = {"ready": [], "fail": 0, "fail_why": {}, "pad_conflicts": 0, "charger_conflicts": 0,
                    "wait_s": 0.0, "energy_pct": 0.0, "empty_m": 0.0, "recoveries": 0, "to_pod": 0,
-                   "to_station": 0, "fallbacks": 0, "hover_rule_station": 0, "ready_events": []}
+                   "to_station": 0, "fallbacks": 0, "hover_rule_station": 0, "ready_events": [],
+                   "pod_wait_s": 0.0, "order_wait_s": 0.0, "drops": [], "fail_events": []}
         self.reward = 0.0
         return self
 
     # -- scenario hooks / シナリオ
     def station_out(self, i, t=None):
         """Is station i out of service at time t (now by default)? / 停止中か"""
-        if self.outage_station is None or i != self.outage_station:
+        if self.outage_station is None or i not in (self.outage_stations or {self.outage_station}):
             return False
         t0, t1 = self.sc["outage"]
         t = self.t if t is None else t
@@ -238,8 +277,20 @@ class Paper1World(F.Fleet):
     def pod_speed_eff(self):
         return self.pod_speed() / float(self.sc.get("traffic", 1.0))
 
+    def speed_seen(self):
+        """The pod speed the methods' forecasts assume (true speed / believed traffic error).
+        手法の予測が使うポッドの速度（予測誤差を含む）"""
+        return self.pod_speed_eff() / self.belief["traffic"]
+
+    def t_left_seen(self, pod):
+        return pod["drive"]["t_left"] * self.belief["traffic"]
+
     def pod_act(self, pod, a):
         a = int(a)
+        if a == PLAN_ACT:
+            pod["decided_t"] = self.t
+            self._plan_act(pod)
+            return None
         if self.meet_fixed is not None and F.A_LAUNCH <= a < F.A_LOCK:
             n = (a - F.A_LAUNCH) // F.K_MEET + 1
             if self.meet_fixed == "best":
@@ -270,6 +321,7 @@ class Paper1World(F.Fleet):
             # lost between its drop and being ready again: a recovery failure / 回収失敗
             self.p1["fail"] += 1
             self.p1["fail_why"][why] = self.p1["fail_why"].get(why, 0) + 1
+            self.p1["fail_events"].append((d["id"], d["p1_drop_t"], self.t))
             d["p1_drop_t"] = None
         if d["state"] in (STN_CHARGE, STN_QUEUE):
             self._leave_station(d)
@@ -280,6 +332,7 @@ class Paper1World(F.Fleet):
         p = super().pending()
         if p is not None and p[0] == "drone" and p[2] == F.D_AFTER and p[1].get("p1_drop_t") is None:
             p[1]["p1_drop_t"] = self.t                    # its parcel was just dropped / 投下時刻
+            self.p1["drops"].append((p[1]["id"], self.t))
         return p
 
     def options(self, d):
@@ -289,17 +342,30 @@ class Paper1World(F.Fleet):
         pods = [("pod", 0), ("pod", 1)] if self.meet_choice else [("pod", 0)]
         return pods + [("station", i) for i in range(len(self.stations))]
 
-    def _next_stop(self, pod):
-        """The pod's next locker stop that is not already its meeting point (node), or
-        None. / ポッドの次のロッカー停車地（合流地点以外）"""
-        ovr = getattr(self, "next_stop_override", None)
-        if ovr is not None:                     # the live pod's planned next stop (CARLA bridge) / 実機の次の停車地
-            return ovr if ovr != pod["meet_node"] else None
-        _s, lks, _m = self.pod_options(pod)
-        for L in lks:
-            if L is not None and self.lockers[L]["node"] != pod["meet_node"]:
-                return self.lockers[L]["node"]
-        return None
+    def _next_stop(self, pod, k=1):
+        """The pod's k-th next locker stop that is not already its meeting point (node), or
+        None (k = 1: the next one; k = 2: the one after, used by the fleet-aware scheduler).
+        ポッドの k 番目の次のロッカー停車地（合流地点以外）。k=2 は艦隊考慮の回収計画用。"""
+        ovr = getattr(self, "next_stops_override", None)
+        if ovr is None and getattr(self, "next_stop_override", None) is not None:
+            ovr = [self.next_stop_override]     # the live pod's planned next stop (CARLA bridge) / 実機の次の停車地
+        if ovr is not None:                     # the live pod's planned stops (CARLA bridge) / 実機の予定停車地
+            seq = [n for n in ovr if n is not None and n != pod["meet_node"]]
+        else:
+            _s, lks, _m = self.pod_options(pod)
+            seq = [self.lockers[L]["node"] for L in lks if L is not None and self.lockers[L]["node"] != pod["meet_node"]]
+        out = []
+        for n in seq:
+            if n not in out:
+                out.append(n)
+        return out[k - 1] if len(out) >= k else None
+
+    def sched_options(self, d):
+        """The fleet-aware scheduler's options (B4S / B4FS): the method options plus ("pod", 2) =
+        meet the pod at the stop after its next one. Appended at the end, so the policy's indices
+        (options()) are unchanged. / 艦隊考慮の回収計画の候補（末尾に「次の次の停車地で合流」を追加）"""
+        opts = self.options(d)
+        return opts + [("pod", 2)] if self.meet_choice else opts
 
     def _redirect(self, d, pod):
         """Send a drone that is heading to / waiting at the pod to its new meeting
@@ -322,6 +388,11 @@ class Paper1World(F.Fleet):
         POD_LOW with drones out, no more locker trips (gather them at the meeting
         point); below POD_LOW with all drones home, drive to the nearest charger.
         固定ポッドルール。v2 では低電池時にロッカー巡回をやめてドローンを集め、充電に行く。"""
+        if pod.get("plan") is not None and not pod["stranded"]:
+            p = pod["plan"]
+            if p["launch_left"] > 0 or p["i"] < len(p["stops"]):
+                return PLAN_ACT
+            pod["plan"] = None                    # plan done: the practice rule again / 計画終了
         a = rule_pod(self, pod)
         if not self.pod_fix or pod["stranded"] or pod["charging"] is not None:
             return a
@@ -340,6 +411,75 @@ class Paper1World(F.Fleet):
         s = min(range(len(self.stations)), key=lambda i: self.route(pod["node"], self.stations[i]["node"]))
         return F.A_CHARGE + s
 
+    # -- the live pod's plan (CARLA calibration) / 実機ポッドの計画（CARLA 較正）
+    def _plan_act(self, pod):
+        """One step of the live plan: launch the next drone of this stop, drive to the next stop, do its
+        work, wait there for the drones meeting it, move on. / 実機計画の一手"""
+        p, cal = pod["plan"], self.cal
+        if p["launch_left"] > 0:
+            docked = [d for d in self.drones if d["pod"] == pod["id"] and d["state"] == F.DOCKED]
+            orders = [o for o in self.orders.values() if o["state"] == "pod" and o["kind"] == "drone"]
+            if docked and orders and pod["node"] == p["start"]:
+                d = max(docked, key=lambda d_: d_["batt"])
+                o = min(orders, key=lambda o_: math.dist(o_["xy"], pod["pos"]))
+                d["parcel"], o["state"], d["pos"] = o["id"], "drone", pod["pos"].copy()
+                d["ask"] = F.D_LAUNCH                       # the drone picks its height / 高度は機体が選ぶ
+                p["launch_left"] -= 1
+                pod["busy_until"] = self.t + cal["launch_s"]
+                return
+            p["launch_left"] = 0
+        if p["i"] >= len(p["stops"]):
+            return
+        n = p["stops"][p["i"]]
+        if not p["here"]:
+            if pod["node"] != n:
+                self._drive(pod, n, "plan")
+                pod["pad_free_t"] = max(pod.get("pad_free_t", 0.0), self.t + pod["drive"]["dur"] + cal["arrive_s"])
+                return
+            p["here"] = True
+        if not p["worked"]:
+            p["worked"] = True
+            for oid in p["orders"].get(p["i"], []):
+                o = self.orders.get(oid)
+                if o is not None and o["state"] == "pod":
+                    self._delivered(o)
+            if n != p["start"]:
+                pod["busy_until"] = self.t + cal["stop_s"]
+                return
+        if n == pod["meet_node"] and any(d["pod"] == pod["id"] and d["state"] in (F.FLY, F.HOVER)
+                                         for d in self.drones):
+            pod["busy_until"] = self.t + F.DT               # wait for the drones meeting here / 合流を待つ
+            return
+        p["i"] += 1
+        p["here"] = p["worked"] = False
+        if p["i"] < len(p["stops"]):
+            self._plan_act(pod)
+
+    def _plan_eta(self, pod, target):
+        """Seconds until the pod, following its live plan, is at ``target`` ready for the first landing,
+        or None without a plan / plan not reaching it. / 計画に従うポッドが target で収容可能になるまでの秒数"""
+        p, cal = pod.get("plan"), self.cal
+        if p is None or cal is None or target is None or target not in p["stops"][p["i"]:]:
+            return None
+        sp = self.speed_seen()
+        t = p["launch_left"] * cal["launch_s"]
+        if pod["drive"] is not None:
+            t += self.t_left_seen(pod)
+            cur = pod["drive"]["to"]
+        else:
+            t += max(0.0, pod["busy_until"] - self.t)
+            cur = pod["node"]
+        j_end = p["stops"].index(target, p["i"])
+        for j in range(p["i"], j_end + 1):
+            n = p["stops"][j]
+            t += self.route(cur, n) / sp
+            cur = n
+            if j < j_end and not (j == p["i"] and p["worked"]) and n != p["start"]:
+                t += cal["stop_s"]
+        if not (pod["drive"] is None and pod["node"] == target and p["here"]):
+            t += cal["arrive_s"]
+        return t
+
     def _pod_target(self, pod):
         return pod["meet"] if pod["meet"] is not None else pod["pos"]
 
@@ -347,7 +487,7 @@ class Paper1World(F.Fleet):
         """Deterministic time [s] and battery [%] for a flight (no wind draws).
         飛行時間と電池の決定論的見積り（乱数なし）。"""
         L = path_len(self, a, b)
-        ws = float(np.mean(self.wind_hist)) if self.wind_hist else 0.0
+        ws = (float(np.mean(self.wind_hist)) if self.wind_hist else 0.0) * self.belief["wind"]
         t = height / 3.0 * 2.0 + L / self.P["drone_speed"]
         batt = self.hover_pct * t * (1.0 + 0.5 * (ws / 10.0) ** 2) * 1.15
         return t, batt, L
@@ -360,40 +500,52 @@ class Paper1World(F.Fleet):
         kind, i = opt
         h = d["height"]
         pod = self.pods[0]
-        name = ("pod" if i == 0 else "pod_next") if kind == "pod" else "station%d" % i
+        name = ("pod", "pod_next", "pod_next2")[i] if kind == "pod" else "station%d" % i
         out = {"option": name, "feasible": True, "reason": ""}
         if kind == "pod":
             if pod["stranded"]:
                 out.update(feasible=False, reason="pod stranded")
                 return out
-            if i == 1:
-                n = self._next_stop(pod)
+            if i >= 1:
+                n = self._next_stop(pod, i)
                 if n is None:
-                    out.update(feasible=False, reason="no next stop")
+                    out.update(feasible=False, reason="no next stop" if i == 1 else "no stop after the next")
                     return out
                 tgt = self.xy[n]
                 t_fly, b_fly, L = self._flight_est(d["pos"], tgt, h)
-                if pod["drive"] is not None:
-                    pod_eta = pod["drive"]["t_left"] + self.route(pod["drive"]["to"], n) / self.pod_speed_eff()
+                # the pod's way there: its next stop first (stop after next: + that stop's work)
+                # ポッドの経路：次の停車地を経由（次の次は、その停車地の作業時間を加える）
+                n1 = self._next_stop(pod, 1) if i == 2 else n
+                plan_eta = self._plan_eta(pod, n)
+                if plan_eta is not None:
+                    pod_eta = plan_eta
+                elif pod["drive"] is not None:
+                    pod_eta = self.t_left_seen(pod) + self.route(pod["drive"]["to"], n1) / self.speed_seen()
                 else:
-                    pod_eta = self.route(pod["node"], n) / self.pod_speed_eff()
+                    pod_eta = self.route(pod["node"], n1) / self.speed_seen()
+                if i == 2 and plan_eta is None:
+                    pod_eta += STOP_WORK_S + self.route(n1, n) / self.speed_seen()
             else:
                 tgt = self._pod_target(pod)
                 t_fly, b_fly, L = self._flight_est(d["pos"], tgt, h)
-                if pod["drive"] is not None:
-                    pod_eta = pod["drive"]["t_left"]
+                plan_eta = self._plan_eta(pod, pod["meet_node"])
+                if plan_eta is not None:
+                    pod_eta = plan_eta
+                elif pod["drive"] is not None:
+                    pod_eta = self.t_left_seen(pod)
                 elif pod["meet_node"] is not None and pod["meet_node"] != pod["node"]:
-                    pod_eta = self.route(pod["node"], pod["meet_node"]) / self.pod_speed_eff()
+                    pod_eta = self.route(pod["node"], pod["meet_node"]) / self.speed_seen()
                 else:
                     pod_eta = 0.0
             wait = max(0.0, pod_eta - t_fly)
             ahead = sum(1 for o in self.drones if o is not d and o["pod"] == pod["id"]
                         and (o["state"] == F.HOVER or (o["state"] == F.FLY and o.get("task") in ("meet", "return")
                                                         and o["eta"] < t_fly)))
-            queue = ahead * F.LAND_S
+            queue = ahead * self.land_s
             b_arr = d["batt"] - b_fly * EST_MARGIN - self.hover_pct * (wait + queue)
             charge = max(0.0, READY_PCT - b_arr) / self.P["charge_slow"]
-            ready = t_fly + wait + queue + F.LAND_S + charge
+            # (with a live plan the pod's arrival already includes the first landing) / 計画時は到着に収容を含む
+            ready = t_fly + wait + queue + (0.0 if plan_eta is not None else self.land_s) + charge
             out.update(flight_s=t_fly, flight_m=L, wait_s=wait + queue, charge_s=charge, return_s=0.0,
                        batt_arrive=b_arr, ready_s=ready)
             if b_arr < RESERVE_PCT:
@@ -417,7 +569,7 @@ class Paper1World(F.Fleet):
             wait = max(0.0, wait - t_fly)
         charge = max(0.0, STATION_CHARGE_TO - max(b_arr, 0.0)) / self.P["charge_fast"]
         t_ret, _b_ret, L_ret = self._flight_est(st["pads"][0], self._pod_target(pod), h)
-        ready = t_fly + wait + charge + t_ret + F.LAND_S
+        ready = t_fly + wait + charge + t_ret + self.land_s
         out.update(flight_s=t_fly, flight_m=L, wait_s=wait, charge_s=charge, return_s=t_ret, return_m=L_ret,
                    batt_arrive=b_arr, ready_s=ready)
         if out["feasible"] and b_arr < RESERVE_PCT:
@@ -438,13 +590,14 @@ class Paper1World(F.Fleet):
         d["home"] = pod["id"]
         if kind == "pod":
             d["pod"] = pod["id"]
-            n = self._next_stop(pod) if (i == 1 and self.meet_choice) else None
+            n = self._next_stop(pod, i) if (i >= 1 and self.meet_choice) else None
             if n is not None:
                 # move the pod's meeting point; drones already on their way follow it
                 # 合流地点を移し、向かっている機も追従させる
                 pod["meet_node"], pod["meet"] = n, self.xy[n].copy()
                 if by_method:
-                    self.p1["to_next"] = self.p1.get("to_next", 0) + 1
+                    key = "to_next" if i == 1 else "to_next2"
+                    self.p1[key] = self.p1.get(key, 0) + 1
                 for o in self.drones:
                     if o is not d and o["pod"] == pod["id"] and (
                             o["state"] == F.HOVER or (o["state"] == F.FLY and o.get("task") in ("meet", "return"))):
@@ -518,8 +671,8 @@ class Paper1World(F.Fleet):
             pod = self.pods[d["pod"]] if d["pod"] is not None else None
             if pod is not None and pod["drive"] is None and math.dist(pod["pos"], d["pos"]) < 8.0:
                 if self.t >= pod.get("pad_free_t", 0.0):
-                    pod["pad_free_t"] = self.t + F.LAND_S
-                    d["eta"] = F.LAND_S
+                    pod["pad_free_t"] = self.t + self.land_s
+                    d["eta"] = self.land_s
                     self._land_in_pod(d, pod)
                 elif not d.get("p1_pad_wait"):
                     d["p1_pad_wait"] = True
@@ -551,6 +704,15 @@ class Paper1World(F.Fleet):
         super()._land_in_pod(d, pod)
 
     def _log(self):
+        # fleet measurements (2026-12-02, no effect on the world): the pod standing at its meeting
+        # point with drones still out (idle, waiting for them), and order-seconds of waiting parcels
+        # 艦隊の計測（世界には影響しない）：合流地点で機体を待つポッドの時間、待ち注文の延べ秒数
+        for pod in self.pods:
+            if (pod["drive"] is None and pod["charging"] is None and pod["meet_node"] is not None
+                    and pod["node"] == pod["meet_node"]
+                    and any(d["pod"] == pod["id"] and d["state"] in (F.FLY, F.HOVER) for d in self.drones)):
+                self.p1["pod_wait_s"] += F.DT
+        self.p1["order_wait_s"] += F.DT * sum(1 for o in self.orders.values() if o["state"] != "done")
         # ready check once per step (after charging) / 毎ステップ準備完了を確認
         for d in self.drones:
             if (d.get("p1_drop_t") is not None and d["state"] == F.DOCKED and d["pod"] is not None
@@ -577,7 +739,8 @@ class Paper1World(F.Fleet):
                "ready_time_mean_s": float(ready.mean()) if ready.size else None,
                "ready_time_p95_s": float(np.percentile(ready, 95)) if ready.size else None,
                "recoveries": p["recoveries"], "to_pod": p["to_pod"], "to_station": p["to_station"],
-               "to_next": p.get("to_next", 0),
+               "to_next": p.get("to_next", 0), "to_next2": p.get("to_next2", 0),
+               "pod_wait_min": p.get("pod_wait_s", 0.0) / 60.0, "order_wait_min": p.get("order_wait_s", 0.0) / 60.0,
                "recovery_failures": p["fail"], "recovery_fail_why": dict(p["fail_why"]),
                "recovery_failure_rate": p["fail"] / max(p["recoveries"], 1),
                "pad_conflicts": p["pad_conflicts"], "charger_conflicts": p["charger_conflicts"],
@@ -592,4 +755,18 @@ class Paper1World(F.Fleet):
         for s in ON_TIME_S:
             n = int((lead <= s).sum()) if lead.size else 0
             out["ontime%d_per_h" % int(s / 60)] = n / hours
+        # evaluation points 1, 3, 4 (2026-12-02) / 評価観点 1・3・4
+        out["ontime30_share"] = (int((lead <= 1800.0).sum()) if lead.size else 0) / max(self.oid, 1)
+        ready_at = {(i, t0): t1 for i, t0, t1 in p["ready_events"]}
+        fail_at = {(i, t0): t1 for i, t0, t1 in p.get("fail_events", [])}
+        due = [(i, t0) for i, t0 in p.get("drops", []) if t0 <= self.t - FOLLOW_UP_S]
+        unres = sum(1 for key in due if not ((ready_at.get(key, math.inf) - key[1] <= FOLLOW_UP_S)
+                                            or (fail_at.get(key, math.inf) - key[1] <= FOLLOW_UP_S)))
+        out["drops"] = len(p.get("drops", []))
+        out["unresolved_share"] = unres / max(len(due), 1)
+        out["recovery_fail_share"] = p["fail"] / max(len(p.get("drops", [])), 1)
+        drone_wh = p["energy_pct"] / 100.0 * self.P["drone_wh"]
+        pod_wh = k["pod_km"] * self.P["pod_drain_km"] / 100.0 * self.P["pod_kwh"] * 1000.0
+        out["drone_wh_per_delivery"] = drone_wh / max(n_del, 1)
+        out["fleet_wh_per_delivery"] = (drone_wh + pod_wh) / max(n_del, 1)
         return out

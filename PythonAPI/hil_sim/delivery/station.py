@@ -191,6 +191,11 @@ class DroneFleet(object):
         self._deck_pads = {}        # deck pad -> {"uid", "since", "out", "from"} / パッドのタイマー
         self._plug_u = {}           # deck pad -> plug position last sent / 送信済みプラグ位置
         self._launch = {}           # drone id -> (unit, van, z, lift-off t) / 抜去待ちの発進
+        # Paper 1 station recoveries (2026-12-03): drone id -> (home pod, charge-to %). A station gives energy only:
+        # the drone charges to that level, then flies back to its own pod (never a standby for another van).
+        # Paper 1 の充電所回収：充電所は電力のみ。目標まで充電したら自分のポッドへ戻る（他車の待機機にしない）。
+        self.p1_home = {}
+        self.p1_back = {}           # drone id -> pod it is flying back to (not the pod's standby slot) / 帰還中
 
     # -- drone deck / ドローンデッキ
     def attach_deck(self, stations):
@@ -286,9 +291,13 @@ class DroneFleet(object):
             if t + 1e-9 < ready:
                 continue
             del self._launch[uid]
-            if van.incoming is not u or self.grounded or u.status not in AT_STATION:
+            back = self.p1_back.get(uid) is van         # a Paper 1 return / Paper 1 の帰還
+            if (van.incoming is not u and not back) or self.grounded or u.status not in AT_STATION:
                 if van.incoming is u:
                     van.incoming = None     # the van asks again / 車が再要請する
+                if back:                    # try again later / 後で再試行
+                    del self.p1_back[uid]
+                    self.p1_home[uid] = (van, 0.0)
                 self._replug(u, t)
                 continue
             self.station.release(u)
@@ -425,6 +434,7 @@ class DroneFleet(object):
                 self._route(u, was, ev, t)
             u.collect_parcels(t)
         self._serve(t)
+        self._p1_return(t)
         self._deck_step(t)
 
     def _check_hold(self, u, t):
@@ -450,6 +460,14 @@ class DroneFleet(object):
             self._land_on(u, pad, t)
             self.log(t, "drone_charging", pos=u.pos,
                      detail="D%d on pad %d at %.0f%%" % (u.id, pad + 1, u.battery.level))
+        elif kind == "arrived" and was == TO_VAN and u.id in self.p1_back:
+            van = self.p1_back.pop(u.id)                # Paper 1 return: its own slot, no standby swap / 帰還
+            if van.accept_drone(u) is False:
+                self.station.release(u) if hasattr(self.station, "release") else None
+                self.send_to_station(u, t)               # deck full after all: back to charge / 満席なら充電へ
+                return
+            self.log(t, "drone_arrived", van=van.vid, pos=van.roof(),
+                     detail="D%d at %.0f%% (back from the station)" % (u.id, u.battery.level))
         elif kind == "arrived" and was == TO_VAN:
             van = u.van
             van.accept_drone(u)
@@ -458,6 +476,7 @@ class DroneFleet(object):
             self.log(t, "drone_arrived", van=van.vid, pos=van.roof(),
                      detail="D%d at %.0f%%" % (u.id, u.battery.level))
         elif kind == "crashed":
+            self.p1_back.pop(u.id, None)
             if was == TO_STATION:
                 self.station.release(u)
             self.log(t, "drone_crash", van=u.van.vid if u.van else None, pos=u.pos,
@@ -480,8 +499,8 @@ class DroneFleet(object):
             dest = van.dock_pos()
             best = None
             for u in self.units:
-                if u.status not in AT_STATION or u.id in self._launch:
-                    continue
+                if u.status not in AT_STATION or u.id in self._launch or u.id in self.p1_home:
+                    continue                    # (a Paper 1 drone belongs to its pod / 自分のポッドの機体)
                 z = self.cruise_z(u.pos, dest)
                 cost = self.bm.transfer_cost(u.pos, dest, z, u.h_speed, u.v_speed,
                                              self.plan_wind())
@@ -498,6 +517,37 @@ class DroneFleet(object):
             del self.requests[van]
             self.log(t, "standby_sent", van=van.vid, pos=u.pos,
                      detail="D%d at %.0f%% (van needs %.0f%%)" % (u.id, u.battery.level, need))
+
+    def _p1_return(self, t):
+        """Paper 1: a drone charged at a station flies back to its own pod. / 充電後に自分のポッドへ戻る"""
+        if self.grounded or not self.p1_home:
+            return
+        for u in self.units:
+            if u.id not in self.p1_home:
+                continue
+            van, level = self.p1_home[u.id]
+            if u.status in (CRASHED,) or u.van is not None and u.van is not van:
+                del self.p1_home[u.id]                  # lost or taken over / 喪失・他車へ
+                continue
+            if u.status not in AT_STATION or u.id in self._launch or u.battery.level < level:
+                continue
+            if getattr(van, "lmp", False):              # room for it and every drone already on the way
+                free = sum(1 for x in van.lmp_units if x is None)
+                coming = sum(1 for v in self.p1_back.values() if v is van) + (van.incoming is not None)
+                if free <= coming:
+                    continue                            # no room on the pod yet / ポッドに空きなし
+            elif van.drone is not None or van.incoming is not None:
+                continue
+            z = self.cruise_z(u.pos, van.dock_pos())
+            if not self._hold_for_plug(u, van, z, t):
+                self.station.release(u)
+                u.start_transfer(van.dock_pos, z, to_van=van)
+            # its own way back (not van.incoming, which the pod recalls when a stop's drone work ends)
+            # 自分の帰還路（ポッドが停車地の作業終了時に呼び戻す van.incoming は使わない）
+            self.p1_back[u.id] = van
+            del self.p1_home[u.id]
+            self.log(t, "drone_return_home", van=van.vid, pos=u.pos,
+                     detail="D%d at %.0f%% back to its pod (Paper 1 station recovery)" % (u.id, u.battery.level))
 
     def _repair(self, u, t):
         pad = self._free_pad(u.pos)

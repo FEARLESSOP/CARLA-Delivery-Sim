@@ -1,0 +1,26 @@
+# Paper 1 CARLA all-methods overnight checks
+- 17:12 started: 7 arms x seeds 7-10, 45 sim-min, speed 2, deadline 07:45
+- 17:14 check: harness active, run 1/28 (B1 seed 7) in progress, CARLA up, 0 tracebacks, 41 GB free
+- 17:43 check: run 1 (B1 s7) done in 23.0 wall min; run 2 (B4 s7) at 806 sim-s; CARLA up, 0 tracebacks; ETA all 28 runs ~04:30
+- 18:13 check: 2 runs done (B1, B4 seed 7; 23.0 wall min each), run 3 (B2 s7) at 1604 sim-s; CARLA up, 0 tracebacks; ETA ~04:30
+- 18:44 INCIDENT: B0 s7 cut at 18.7 min (CARLA down after a dashboard restart at 18:40 to load the research page); harness relaunched and is retrying B0 s7 (attempt 2). ETA ~04:50
+- 18:56 check: B0 s7 retry at 1680 sim-s (on pace), 3 runs done earlier; CARLA up, 0 tracebacks; ETA ~04:50
+- 19:27 check: B0 s7 retry done (23.0 min); run 5 (B3 s7) at 2611 sim-s; 4 of 28 done; CARLA up, 0 tracebacks; ETA ~04:50
+- 19:57 check: B3 s7 + off s7 done; run 7 (B5 s7, last of seed 7) at 676 sim-s; 6 of 28 done; CARLA up, 0 tracebacks; ETA ~04:50
+- 20:27 check: SEED 7 FINISHED (7 ok + 1 cut attempt); analysis run -> 09_carla_all_methods (7 runs); methods engaged (39-48 decisions each); seed 8 started 20:15 (B0, ckpt seed 1); CARLA up; ETA ~04:50
+- 20:57 check: B0 s8 done; run 9 (B4 s8) at 2180 sim-s; 8 of 28 done; CARLA up, 0 tracebacks; ETA ~04:50
+- 21:27 check: B4 s8 + B5 s8 done; run 11 (off s8) at 266 sim-s; 10 of 28 done; CARLA up, 0 tracebacks; ETA ~04:50
+- 21:57 check: off s8 done; run 12 (B1 s8) at 1117 sim-s; 11 of 28 done; CARLA up, 0 tracebacks; ETA ~04:50
+- 22:27 check: B1 s8 done; run 13 (B2 s8) at 1964 sim-s; 12 of 28 done; CARLA up, 0 tracebacks; ETA ~04:50
+- 22:57 check: SEED 8 FINISHED (7 ok); analysis run (14 runs); seed 9 relaunching; CARLA up, 0 tracebacks; ETA ~04:50
+- 23:27 check: B3 s9 done; run 16 (B5 s9) at 758 sim-s; 15 of 28 done; CARLA up, 0 tracebacks; ETA ~04:50
+- 23:57 check: B5 s9 done; run 17 (B1 s9) at 1558 sim-s; 16 of 28 done; CARLA up, 0 tracebacks; ETA ~04:50
+- 00:27 check: B1 s9 done; run 18 (B4 s9) at 2398 sim-s; 17 of 28 done; CARLA up, 0 tracebacks; ETA ~04:50
+- 00:57 check: B4 s9 + B2 s9 done; run 20 (off s9) at 513 sim-s; 19 of 28 done; CARLA up, 0 tracebacks; ETA ~04:50
+- 01:27 check: off s9 done; run 21 (B0 s9, last of seed 9) at 1330 sim-s; 20 of 28 done; CARLA up, 0 tracebacks; ETA ~04:50
+- 01:57 check: SEED 9 FINISHED (7 ok); analysis run (21 runs); seed 10 running (B2 at 2035 sim-s); CARLA up, 0 tracebacks; ETA ~04:30-04:50
+- 02:27 check: B2 s10 + B1 s10 done; run 24 (B5 s10) at 131 sim-s; 23 of 28 done; CARLA up, 0 tracebacks; ETA ~04:20
+- 02:57 check: B5 s10 done; run 25 (off s10) at 953 sim-s; 24 of 28 done; CARLA up, 0 tracebacks; ETA ~04:20
+- 03:27 check: off s10 done; run 26 (B0 s10) at 1769 sim-s; 25 of 28 done; CARLA up, 0 tracebacks; ETA ~04:20
+- 03:57 check: B0 s10 done; run 27 (B3 s10) at 2643 sim-s; 26 of 28 done (B4 s10 last); CARLA up, 0 tracebacks; ETA ~04:22
+- 04:29 ALL DONE: 28/28 runs ok (+1 cut attempt re-run); analysis + reports regenerated (make_report.py OK); folder updated; cron deleted; CARLA left running on OitaKosen

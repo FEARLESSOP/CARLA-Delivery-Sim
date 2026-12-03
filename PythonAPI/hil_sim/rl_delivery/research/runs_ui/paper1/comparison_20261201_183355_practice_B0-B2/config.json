@@ -1,0 +1,52 @@
+{
+ "study": "paper1",
+ "world": "practice",
+ "type": "comparison",
+ "methods": [
+  "B0",
+  "B2"
+ ],
+ "params": {
+  "seeds": 2,
+  "scenarios": [
+   "S1_normal"
+  ],
+  "world_version": "v2",
+  "train_seeds": [
+   "0"
+  ],
+  "workers": 2
+ },
+ "name": "Example: tiny B0 vs B2 check",
+ "reference": "B0",
+ "metrics": [
+  "ontime30_per_h",
+  "delivered_per_h",
+  "ready_time_mean_s",
+  "recovery_failure_rate",
+  "ontime15_per_h",
+  "ontime60_per_h",
+  "lead_mean_s",
+  "lead_p95_s",
+  "ready_time_p95_s",
+  "wait_drone_min",
+  "wh_per_parcel",
+  "crashes",
+  "charger_conflicts",
+  "to_station",
+  "latency_mean_ms"
+ ],
+ "imported": false,
+ "tags": {
+  "B0": [
+   "B0_v2"
+  ],
+  "B2": [
+   "B2_s0_v2"
+  ]
+ },
+ "id": "paper1--comparison_20261201_183355_practice_B0-B2",
+ "dir": "/home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/rl_delivery/research/runs_ui/paper1/comparison_20261201_183355_practice_B0-B2",
+ "created": 1796117635.3687212,
+ "unit": "research-paper1--comparison_20261201_183355_practice_B0-B2"
+}

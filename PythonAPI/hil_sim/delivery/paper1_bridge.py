@@ -23,7 +23,9 @@ Paper 1 の回収手法（B0〜B5）を CARLA の配達シミュレーション�
 スナップショットにし、別プロセスで練習世界を組み立てて手法に聞き、次の tick 以降に答えを反映する
 （ポッドへ・次の停車地で合流・指定の充電所へ）。届かない・遅すぎる答えは使わない。
 """
+import json
 import math
+import os
 import multiprocessing as mp
 from concurrent.futures import ProcessPoolExecutor
 
@@ -32,7 +34,41 @@ DRIVING = "driving"                                    # delivery_sim.py Van.sta
 FACE_TO_FACE, CHARGE = "face_to_face", "charge"        # delivery/planning.py stop kinds
 AFTER_DROP = ("ascend", "to_meet", "hold")             # Mission states after the drop
 TIMEOUT_S = 25.0                                       # answers later than this are dropped (sim s)
-METHODS = ("B0", "POD", "B1", "B2", "B3", "B4", "B5")
+METHODS = ("B0", "POD", "B1", "B2", "B3", "B4", "B4F", "B4S", "B4FS", "B5")
+# Fleet-aware recovery scheduling (2026-12-02, B4S on B2 / B4FS on B3): may also choose "pod_next2" (meet
+# the pod at the stop after its next one), sees the pod's real upcoming stops, and moves the pod's whole
+# meeting group (drones flying back to the same stop), as the practice world's pod-level meeting point does.
+# 艦隊考慮の回収計画（B4S / B4FS）：「次の次の停車地で合流」も選べ、実機の予定停車地を見て、同じ合流地点へ
+# 戻る機体をまとめて移す（練習世界のポッド単位の合流地点と同じ）。
+SCHED = ("B4S", "B4FS")
+# Two-stage answer (2026-12-02, B4F only): the base policy's answer (B3, milliseconds) is asked at the
+# same time in its own process; when the rollout answer is not back within STAGE_S sim seconds the base
+# answer is used, and the rollouts get a wall-clock deadline of STAGE_S at the measured sim speed (they
+# then return the base policy's choice themselves). So B4F is never slower than B3 to answer.
+# 二段階の回答（B4F のみ）：B3 の即答を別プロセスで同時に求め、ロールアウトが STAGE_S 秒（sim）以内に
+# 返らなければ B3 の答えを使う。ロールアウト自体にも sim 速度から求めた実時間の期限を与える。
+TWO_STAGE = {"B4F": "B3", "B4FS": "B3", "B4S": "B2"}
+STAGE_S = 12.0
+# CARLA calibration (2026-12-03): the rollout methods' imagined futures follow the live pod's plan with constants
+# measured in CARLA on a calibration seed outside the test seeds (rl_delivery/research/paper1/carla_calibrate.py
+# writes this file). Without it the copy uses the practice pod rule (the runs before 2026-12-03).
+# CARLA 較正：ロールアウト手法の想像は実機ポッドの計画に従い、試験外のシードで実測した定数を使う。
+CAL_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "rl_delivery", "paper1", "carla_cal.json")
+CAL_METHODS = ("B4", "B4F", "B4S", "B4FS", "B5")
+# Paper 1 station recovery (2026-12-03): charge to this, then back to the own pod (the practice world's
+# STATION_CHARGE_TO); before, the drone stayed at the station as a standby for any van.
+# 充電所回収：この値まで充電して自分のポッドへ戻る（以前は充電所の待機機になっていた）
+STATION_CHARGE_PCT = 90.0
+
+
+def load_cal(method):
+    """The calibration constants for a rollout method, or None. / ロールアウト手法の較正定数"""
+    if method not in CAL_METHODS or not os.path.exists(CAL_PATH):
+        return None
+    with open(CAL_PATH) as f:
+        c = json.load(f)
+    return {k: float(c[k]) for k in ("time_x", "launch_s", "stop_s", "arrive_s", "land_s")}
 
 _planners = {}                                         # worker process: one planner per zone
 
@@ -45,7 +81,10 @@ def _decide(job):
     key = (job["method"], job["seed"], job["zone"])
     if key not in _planners:
         _planners[key] = SnapshotPlanner(job["method"], job["seed"], zone=job["zone"])
-    ans = _planners[key].decide(job["snap"])
+    pl = _planners[key]
+    if job.get("deadline_s") and hasattr(pl.method, "deadline_s"):
+        pl.method.deadline_s = float(job["deadline_s"])          # anytime rollouts / 期限つきロールアウト
+    ans = pl.decide(job["snap"])
     info = ans.pop("info", {}) or {}
     ans["predicted_ready_s"] = info.get("predicted_ready_s")
     ans["q"] = info.get("q")
@@ -78,13 +117,42 @@ class Paper1RecoveryBridge(object):
         if method not in METHODS:
             raise ValueError("unknown Paper 1 method %r / 不明な手法" % method)
         self.method, self.seed, self.log = method, int(ckpt_seed), log
+        self.base = TWO_STAGE.get(method)               # quick base policy (B4F: B3) / 即答する基準方策
+        self.cal = load_cal(method)                     # CARLA calibration (rollout methods) / CARLA 較正
+        if self.base:
+            workers = max(workers, 2)                   # two drops close together do not queue / 待ち行列を防ぐ
         self.pool = ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn"))
         self.pool.submit(_warm, self.method, self.seed, (1, 2, 3))      # load while CARLA starts / 起動中に準備
+        self.quick = None
+        if self.base:
+            self.quick = ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"))
+            self.quick.submit(_warm, self.base, self.seed, (1, 2, 3))
+        self._clock = None                              # (sim t, wall) for the sim speed / sim 速度の測定用
+        self.speed = 1.0
         self.history = []
         self.counts = {"asked": 0, "pod": 0, "pod_next": 0, "station": 0, "skipped": 0, "failed": 0}
+        if method in SCHED:
+            self.counts.update(pod_next2=0, group_moved=0)   # stop after next; other drones moved with it
+        if self.base:
+            self.counts["base_used"] = 0                # rollout answer too late: the base answer was used
 
     def close(self):
         self.pool.shutdown(wait=False, cancel_futures=True)
+        if self.quick is not None:
+            self.quick.shutdown(wait=False, cancel_futures=True)
+
+    def _tick_clock(self, t):
+        """Measured sim speed (sim s per wall s), for the rollouts' wall-clock deadline. / sim 速度"""
+        import time as _time
+        now = _time.monotonic()
+        if self._clock is None:
+            self._clock = (float(t), now)
+            return
+        dt_sim, dt_wall = float(t) - self._clock[0], now - self._clock[1]
+        if dt_wall >= 30.0:
+            if dt_sim > 0:
+                self.speed = max(0.25, min(8.0, 0.5 * self.speed + 0.5 * dt_sim / dt_wall))
+            self._clock = (float(t), now)
 
     # -- snapshot of one pod / ポッドのスナップショット
     @staticmethod
@@ -100,17 +168,21 @@ class Paper1RecoveryBridge(object):
         return None
 
     @staticmethod
-    def next_stop(van, stop):
+    def next_stop(van, stop, k=1):
+        """The pod's k-th stop after ``stop`` in its plan (k = 2: the stop after next), or None when
+        the plan ends, reaches a charging stop or a no-fly zone first. / 計画上の k 番目の次の停車地"""
         stops = list(getattr(van, "stops", []) or [])
         if stop is None or stop not in stops:
             return None
         i = stops.index(stop)
-        nxt = stops[i + 1] if i + 1 < len(stops) else None
-        if nxt is None or nxt.kind == CHARGE:
-            return None
         zs = getattr(getattr(van, "fleet", None), "zones", None)
-        if zs is not None and getattr(zs, "air", None) is not None and zs.air.blocked(nxt.location):
-            return None                                 # never wait over a no-fly zone / 区域上では待たない
+        nxt = None
+        for j in range(1, int(k) + 1):
+            nxt = stops[i + j] if i + j < len(stops) else None
+            if nxt is None or nxt.kind == CHARGE:
+                return None
+            if zs is not None and getattr(zs, "air", None) is not None and zs.air.blocked(nxt.location):
+                return None                             # never wait over a no-fly zone / 区域上では待たない
         return nxt
 
     @staticmethod
@@ -124,6 +196,7 @@ class Paper1RecoveryBridge(object):
     def snapshot(self, unit, van, t, wind):
         stop = self.meet_stop(van, unit)
         nxt = self.next_stop(van, stop)
+        nxt2 = self.next_stop(van, stop, 2)
         car = van.car_pos()
         driving = getattr(van, "state", None) == DRIVING and getattr(van, "stops", None)
         drv = van.stops[0].location if driving else None
@@ -163,6 +236,10 @@ class Paper1RecoveryBridge(object):
                         "eta_s": (math.dist(_xy(car), _xy(drv)) * 1.3 / 8.0) if drv is not None else None,
                         "meet": _xy(stop.location) if stop is not None else None,
                         "next_stop": _xy(nxt.location) if nxt is not None else None,
+                        # the pod's real upcoming stops after the meeting point (for the scheduler's
+                        # "stop after next") / 合流地点の後の実際の予定停車地
+                        "next_stops": [_xy(s_.location) for s_ in (nxt, nxt2) if s_ is not None]
+                        if nxt is not None else [],
                         # the pod's own charging rules (PodEnergyModel): it keeps working
                         # with drones out down to "critical", charges when idle below "low"
                         # ポッド自身の充電規則
@@ -182,15 +259,35 @@ class Paper1RecoveryBridge(object):
         if van is None or not getattr(van, "lmp", False) or self.meet_stop(van, unit) is None:
             return None
         snap = self.snapshot(unit, van, t, wind)
+        if self.cal:
+            snap["cal"] = dict(self.cal)
         self.counts["asked"] += 1
-        fut = self.pool.submit(_decide, {"method": self.method, "seed": self.seed, "zone": self.zone_of(van),
-                                         "snap": snap})
-        return {"future": fut, "t": float(t), "van": van, "snap": snap}
+        job = {"method": self.method, "seed": self.seed, "zone": self.zone_of(van), "snap": snap}
+        quick = None
+        if self.base:
+            job["deadline_s"] = round(0.8 * STAGE_S / self.speed, 2)
+            quick = self.quick.submit(_decide, dict(job, method=self.base, deadline_s=None))
+        fut = self.pool.submit(_decide, job)
+        return {"future": fut, "quick": quick, "t": float(t), "van": van, "snap": snap}
 
     def poll(self, unit, job, t):
         """Called every tick while a job is pending; True when finished (applied,
         skipped or failed). / 毎 tick 呼ばれ、終われば True。"""
         fut = job["future"]
+        self._tick_clock(t)
+        q = job.get("quick")
+        if q is not None and q.done() and (not fut.done() and t - job["t"] >= STAGE_S
+                                           or fut.done() and fut.exception() is not None):
+            try:
+                ans = q.result()
+            except Exception:                            # noqa: BLE001  (fall through to the normal path)
+                ans = None
+            if ans is not None:
+                fut.cancel()
+                self.counts["base_used"] += 1
+                ans["stage"] = "base (%s): rollout answer not back in %.0f s" % (self.base, STAGE_S)
+                self.apply(unit, job, ans, t)
+                return True
         if not fut.done():
             if t - job["t"] > TIMEOUT_S:
                 fut.cancel()
@@ -227,7 +324,7 @@ class Paper1RecoveryBridge(object):
         f = getattr(unit, "flight", None)
         rec = {"t": t, "drone": unit.id, "van": getattr(van, "vid", None), "choice": ans["kind"],
                "station": ans.get("station"), "delay_s": round(t - job["t"], 2),
-               "predicted_ready_s": ans.get("predicted_ready_s"), "applied": False,
+               "predicted_ready_s": ans.get("predicted_ready_s"), "applied": False, "stage": ans.get("stage", "full"),
                "q": ans.get("q"), "seen": ans.get("seen"), "snapshot": job.get("snap")}
         if unit.van is not van or unit.status != DELIVERING or getattr(f, "state", None) not in AFTER_DROP:
             return self._skip(unit, job, t, "drone moved on (%s)" % getattr(f, "state", unit.status), ans)
@@ -235,6 +332,8 @@ class Paper1RecoveryBridge(object):
             rec["applied"] = True
         elif ans["kind"] == "pod_next":
             rec["applied"] = self._to_next(unit, van, t)
+        elif ans["kind"] == "pod_next2":
+            rec["applied"] = self._to_next(unit, van, t, 2)
         elif ans["kind"] == "station":
             rec["applied"] = self._to_station(unit, van, ans["xy"], t)
         if not rec["applied"]:
@@ -243,17 +342,31 @@ class Paper1RecoveryBridge(object):
         self.history.append(rec)
         pr = ans.get("predicted_ready_s")
         where = {"pod": "back to the pod's meeting point", "pod_next": "meet the pod at its next stop",
+                 "pod_next2": "meet the pod at the stop after its next",
                  "station": "charge at station %s" % ans.get("station")}[ans["kind"]]
         self._note(van, unit, t, "%s (decided in %.1f s%s)" % (
             where, rec["delay_s"], ", predicted ready in %.0f s" % pr if pr == pr and pr is not None else ""))
 
     # -- carrying out a choice / 選択の実行
-    def _to_next(self, unit, van, t):
+    def _to_next(self, unit, van, t, k=1):
         stop = self.meet_stop(van, unit)
-        nxt = self.next_stop(van, stop)
-        fleet = van.sky.drones
-        if nxt is None:
+        nxt = self.next_stop(van, stop, k)
+        if nxt is None or not self._move_meet(unit, van, nxt, t, k):
             return False
+        if self.method in SCHED:
+            # the pod-level meeting point: drones flying back to the same stop move with it (those that
+            # can reach it); the pod then has no reason to wait at the old stop
+            # ポッド単位の合流地点：同じ停車地へ戻る機体も（届けば）一緒に移す
+            m = van.meets.get(id(stop))
+            for u in list(m["units"]) if m else []:
+                f = getattr(u, "flight", None)
+                if (u is not unit and u.van is van and u.status == DELIVERING
+                        and getattr(f, "state", None) in AFTER_DROP and self._move_meet(u, van, nxt, t, k)):
+                    self.counts["group_moved"] += 1
+        return True
+
+    def _move_meet(self, unit, van, nxt, t, k):
+        fleet = van.sky.drones
         meet = tuple(nxt.location)
         src = unit.world_pos()
         z = van.sky.check.flight_z(src, meet)
@@ -267,7 +380,8 @@ class Paper1RecoveryBridge(object):
                 m["units"].remove(unit)
         van.meets.setdefault(id(nxt), {"stop": nxt, "units": []})["units"].append(unit)
         van.log(t, "drone_recovery", pos=unit.pos,
-                detail="D%d meets the pod at its next stop (%s) [Paper 1 %s]" % (unit.id, nxt.kind, self.method))
+                detail="D%d meets the pod at its %s stop (%s) [Paper 1 %s]" % (
+                    unit.id, "next" if k == 1 else "after-next", nxt.kind, self.method))
         return True
 
     def _to_station(self, unit, van, xy, t):
@@ -291,6 +405,10 @@ class Paper1RecoveryBridge(object):
             if unit in m["units"]:
                 m["units"].remove(unit)
         fleet.charge_trips = getattr(fleet, "charge_trips", 0) + 1
+        # Paper 1: charge to STATION_CHARGE_PCT, then fly back to this pod (station.DroneFleet._p1_return)
+        # 目標まで充電したらこのポッドへ戻る
+        if hasattr(fleet, "p1_home"):
+            fleet.p1_home[unit.id] = (van, STATION_CHARGE_PCT)
         fleet.log(t, "drone_to_station", van=van.vid, pos=src,
                   detail="D%d at %.0f%% to charge at pad %d [Paper 1 %s]" % (unit.id, unit.battery.level, pad + 1, self.method))
         return True

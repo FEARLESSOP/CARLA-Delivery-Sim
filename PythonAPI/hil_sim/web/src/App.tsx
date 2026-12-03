@@ -3,6 +3,7 @@ import { Activity, BarChart3, Bot, BrainCircuit, CarFront, Download, Gauge, Pack
 import '@/i18n/common'
 import '@/i18n/paper1'
 import '@/i18n/paper2'
+import '@/i18n/research'
 import { useLang, useT } from '@/lib/i18n'
 import { simPhase, startSim, useSim, type SimPhase } from '@/lib/sim'
 import { startTelemetry, useBackendOnline, useTelemetry } from '@/lib/telemetry'
@@ -119,11 +120,15 @@ export default function App() {
             {live && sim?.pipeline?.map && <Badge>{sim.pipeline.map}</Badge>}
             {live && tel && !tel.hero_found && <Badge tone="warn">{t('st_hero_wait')}</Badge>}
             {live && <StopButton />}
-            <a href="/drone-recovery" target="_blank" rel="noopener" title={t('p1r_open_title')}
+            <a href="/research" target="_blank" rel="noopener" title={t('rs_open_title')}
+              className="hidden h-8 items-center gap-1.5 rounded-lg border border-warn/50 px-2.5 text-xs text-warn hover:bg-warn/10 sm:inline-flex">
+              {t('rs_open')}
+            </a>
+            <a href="/research?study=paper1" target="_blank" rel="noopener" title={t('p1r_open_title')}
               className="hidden h-8 items-center gap-1.5 rounded-lg border border-accent/50 px-2.5 text-xs text-accent hover:bg-accent/10 sm:inline-flex">
               {t('p1r_open')}
             </a>
-            <a href="/minipod-routing" target="_blank" rel="noopener" title={t('p2r_open_title')}
+            <a href="/research?study=paper2" target="_blank" rel="noopener" title={t('p2r_open_title')}
               className="hidden h-8 items-center gap-1.5 rounded-lg border border-cyan/50 px-2.5 text-xs text-cyan hover:bg-cyan/10 sm:inline-flex">
               {t('p2r_open')}
             </a>

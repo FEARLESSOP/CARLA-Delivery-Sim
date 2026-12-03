@@ -1,0 +1,121 @@
+{
+ "settings": {
+  "map": "OitaKosen",
+  "pods": 3,
+  "drone_prob": 0.6,
+  "hardware": "typical",
+  "charge_stations": 4,
+  "sim_minutes": 45.0,
+  "speed": 2.0,
+  "seeds": [
+   40
+  ],
+  "methods": [
+   "B0"
+  ],
+  "drone_flight": "scripted (policy_nav off)",
+  "ckpt_seed_rule": "(order seed - 7) mod 3",
+  "pod_keeps_working": true
+ },
+ "runs": [
+  {
+   "order_seed": 40,
+   "method": "B0",
+   "ckpt_seed": null,
+   "run": "20261203_082006",
+   "error": null,
+   "wall_min": 23.0,
+   "attempt": 1,
+   "ok": true,
+   "sim_minutes": 45.3,
+   "delivered": 35,
+   "delivered_per_h": 46.4,
+   "delivered_drone": 24,
+   "drone_per_h": 31.82,
+   "failed": 1,
+   "crashes": 1,
+   "charge_trips": 0,
+   "mean_wait_s": 896.1,
+   "ready_n": 22,
+   "ready_mean_s": 118.7,
+   "paper1": {
+    "asked": 24,
+    "pod": 21,
+    "pod_next": 0,
+    "station": 0,
+    "skipped": 3,
+    "failed": 0,
+    "method": "B0",
+    "seed": 0
+   },
+   "kpi": {
+    "sim_hours": 0.754,
+    "pod": {
+     "deliveries": 11,
+     "per_hour": 14.58,
+     "success_rate": 1.0,
+     "lead_time_mean_s": 1193.9,
+     "lead_time_p95_s": 2350.7,
+     "stranded": 0,
+     "out_of_zone_working_s": 8.0,
+     "per_pod": [
+      {
+       "pod": 1,
+       "deliveries": 4,
+       "utilisation": 1.0,
+       "charging_share": 0.245,
+       "stops": 15,
+       "mean_stop_s": 5.8,
+       "kwh_used": 8.137,
+       "kwh_per_delivery": 2.034,
+       "km_per_delivery": 1.912,
+       "out_of_zone_working_s": 0.0,
+       "transit_other_zone_s": 0.0
+      },
+      {
+       "pod": 2,
+       "deliveries": 5,
+       "utilisation": 0.999,
+       "charging_share": 0.269,
+       "stops": 17,
+       "mean_stop_s": 6.6,
+       "kwh_used": 8.151,
+       "kwh_per_delivery": 1.63,
+       "km_per_delivery": 1.586,
+       "out_of_zone_working_s": 4.0,
+       "transit_other_zone_s": 1049.0
+      },
+      {
+       "pod": 3,
+       "deliveries": 2,
+       "utilisation": 0.998,
+       "charging_share": 0.291,
+       "stops": 15,
+       "mean_stop_s": 3.4,
+       "kwh_used": 7.713,
+       "kwh_per_delivery": 3.857,
+       "km_per_delivery": 3.327,
+       "out_of_zone_working_s": 4.0,
+       "transit_other_zone_s": 1327.0
+      }
+     ]
+    },
+    "drone": {
+     "deliveries": 24,
+     "per_hour": 31.81,
+     "success_rate": 0.96,
+     "lead_time_mean_s": 759.6,
+     "lead_time_p95_s": 1891.2,
+     "flight_time_mean_s": 146.3,
+     "landing_battery_min": 65.1,
+     "landing_battery_mean": 87.8,
+     "crashes_per_100_trips": 3.85,
+     "weather_hold_s": 24.0,
+     "fleet_ready_share": 0.864,
+     "nofly_breach_samples": 24,
+     "drops_outside_zone": 0
+    }
+   }
+  }
+ ]
+}

@@ -347,11 +347,14 @@ class Stop(object):
         return self.orders[0].batch if self.orders else None
 
 
-def plan_batch(orders, car_location, hub_candidates, road_dist, hub_radius=120.0):
+def plan_batch(orders, car_location, hub_candidates, road_dist, hub_radius=120.0, drone_first=False):
     """Turn a batch of orders into an ordered list of car stops.
 
     Face-to-face orders become one stop each (at the building's curb); all
     drone orders share a single hub stop chosen by :func:`choose_hub`.
+    ``drone_first`` (--pod-keeps-working): the hub stop comes first and the pod's own
+    face-to-face stops follow (shortest path from the hub), so the pod launches its
+    drones and keeps working while they fly, as in the Paper 1 practice world.
 
     注文バッチを車の停車リストに変換する。対面注文は 1 件 1 停車（建物前の
     路肩）、ドローン注文はまとめて :func:`choose_hub` で選んだハブ 1 か所。
@@ -364,6 +367,10 @@ def plan_batch(orders, car_location, hub_candidates, road_dist, hub_radius=120.0
         hub, visit, _ = choose_hub(drops, hub_candidates, hub_radius)
         stops.append(Stop(DRONE, hub, drone_orders,
                           [drone_orders[i] for i in visit]))
+    if drone_first and drone_orders:
+        # launch first, then the pod's own stops / 先に発進し、その後ポッド自身の配達へ
+        hub_stop = stops.pop()
+        return [hub_stop] + order_stops(hub_stop.location, stops, road_dist)
     return order_stops(car_location, stops, road_dist)
 
 

@@ -872,7 +872,8 @@ class Van(LmpVanMixin):
                              detail="#%d is in a no-fly zone: delivered face to face" % o.id)
             hubs = hubs or self.hubs
         stops = planning.plan_batch(batch, self.car_pos(), hubs,
-                                    self.road_dist, self.args.hub_radius)
+                                    self.road_dist, self.args.hub_radius,
+                                    drone_first=getattr(self.args, "pod_keeps_working", False))
         need = self.batch_need(stops)
         if self.energy.level < need:
             self.log(t, "batch_declined", batch=batch[0].batch,
@@ -3171,6 +3172,11 @@ def parse_args(argv=None):
     p.add_argument("--arm-s", type=float, default=2.0,
                    help="pod side arm: time to slide out or in / サイドアームの伸縮時間 [s]")
     p.add_argument("--arrive-radius", type=float, default=4.0)
+    p.add_argument("--pod-keeps-working", action="store_true",
+                   help="LastMile pods launch their drones first and then drive on to their own "
+                        "face-to-face stops; drones rejoin at the pod's next stop (also when it is not "
+                        "one of the map's meeting points), as in the Paper 1 practice world / "
+                        "ポッドは先にドローンを発進させ、自分の配達へ向かう（次の停車地で合流）")
     p.add_argument("--hub-radius", type=float, default=120.0,
                    help="search radius around the drone-order centroid / 重心周辺の探索半径 [m]")
     # drone / ドローン
@@ -3385,7 +3391,7 @@ def parse_args(argv=None):
                    help="fleet pod dispatcher policy (.zip checkpoint or 'latest') / 配車ポッド")
     p.add_argument("--policy-fleet-drone", default="",
                    help="fleet drone dispatcher policy (.zip checkpoint or 'latest') / 配車ドローン")
-    p.add_argument("--paper1-recovery", default="", choices=("", "B0", "POD", "B1", "B2", "B3", "B4", "B5"),
+    p.add_argument("--paper1-recovery", default="", choices=("", "B0", "POD", "B1", "B2", "B3", "B4", "B4F", "B4S", "B4FS", "B5"),
                    help="Paper 1 recovery method for the pods' drones after each drop (B4 = proposed); "
                         "needs LastMile pods / Paper 1 の回収手法（投下後の行き先）")
     p.add_argument("--paper1-seed", type=int, default=0, choices=(0, 1, 2),

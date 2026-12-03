@@ -1,0 +1,156 @@
+[
+ {
+  "name": "fig_mean_ci",
+  "title": "Mean of every metric with 95 % CI",
+  "file": "figures/fig_mean_ci.png",
+  "eps": "figures/fig_mean_ci.eps",
+  "caption": "Mean of every metric per method; error bars are 95 % confidence intervals over the replications."
+ },
+ {
+  "name": "fig_box_ontime30_per_h",
+  "title": "Distribution: On-time parcels (<= 30 min)",
+  "file": "figures/fig_box_ontime30_per_h.png",
+  "eps": "figures/fig_box_ontime30_per_h.eps",
+  "caption": "Distribution over replications (On-time parcels (<= 30 min)). Box = inter-quartile range, line = median, white diamond = mean, dots = individual replications."
+ },
+ {
+  "name": "fig_box_delivered_per_h",
+  "title": "Distribution: Deliveries",
+  "file": "figures/fig_box_delivered_per_h.png",
+  "eps": "figures/fig_box_delivered_per_h.eps",
+  "caption": "Distribution over replications (Deliveries). Box = inter-quartile range, line = median, white diamond = mean, dots = individual replications."
+ },
+ {
+  "name": "fig_box_ready_time_mean_s",
+  "title": "Distribution: Drone ready time, mean",
+  "file": "figures/fig_box_ready_time_mean_s.png",
+  "eps": "figures/fig_box_ready_time_mean_s.eps",
+  "caption": "Distribution over replications (Drone ready time, mean). Box = inter-quartile range, line = median, white diamond = mean, dots = individual replications."
+ },
+ {
+  "name": "fig_box_recovery_failure_rate",
+  "title": "Distribution: Recovery failure rate",
+  "file": "figures/fig_box_recovery_failure_rate.png",
+  "eps": "figures/fig_box_recovery_failure_rate.eps",
+  "caption": "Distribution over replications (Recovery failure rate). Box = inter-quartile range, line = median, white diamond = mean, dots = individual replications."
+ },
+ {
+  "name": "fig_box_ontime15_per_h",
+  "title": "Distribution: On-time parcels (<= 15 min)",
+  "file": "figures/fig_box_ontime15_per_h.png",
+  "eps": "figures/fig_box_ontime15_per_h.eps",
+  "caption": "Distribution over replications (On-time parcels (<= 15 min)). Box = inter-quartile range, line = median, white diamond = mean, dots = individual replications."
+ },
+ {
+  "name": "fig_box_ontime60_per_h",
+  "title": "Distribution: On-time parcels (<= 60 min)",
+  "file": "figures/fig_box_ontime60_per_h.png",
+  "eps": "figures/fig_box_ontime60_per_h.eps",
+  "caption": "Distribution over replications (On-time parcels (<= 60 min)). Box = inter-quartile range, line = median, white diamond = mean, dots = individual replications."
+ },
+ {
+  "name": "fig_box_lead_mean_s",
+  "title": "Distribution: Lead time, mean",
+  "file": "figures/fig_box_lead_mean_s.png",
+  "eps": "figures/fig_box_lead_mean_s.eps",
+  "caption": "Distribution over replications (Lead time, mean). Box = inter-quartile range, line = median, white diamond = mean, dots = individual replications."
+ },
+ {
+  "name": "fig_box_lead_p95_s",
+  "title": "Distribution: Lead time, 95th pct",
+  "file": "figures/fig_box_lead_p95_s.png",
+  "eps": "figures/fig_box_lead_p95_s.eps",
+  "caption": "Distribution over replications (Lead time, 95th pct). Box = inter-quartile range, line = median, white diamond = mean, dots = individual replications."
+ },
+ {
+  "name": "fig_box_ready_time_p95_s",
+  "title": "Distribution: Drone ready time, 95th pct",
+  "file": "figures/fig_box_ready_time_p95_s.png",
+  "eps": "figures/fig_box_ready_time_p95_s.eps",
+  "caption": "Distribution over replications (Drone ready time, 95th pct). Box = inter-quartile range, line = median, white diamond = mean, dots = individual replications."
+ },
+ {
+  "name": "fig_box_wait_drone_min",
+  "title": "Distribution: Drone waiting time",
+  "file": "figures/fig_box_wait_drone_min.png",
+  "eps": "figures/fig_box_wait_drone_min.eps",
+  "caption": "Distribution over replications (Drone waiting time). Box = inter-quartile range, line = median, white diamond = mean, dots = individual replications."
+ },
+ {
+  "name": "fig_box_wh_per_parcel",
+  "title": "Distribution: Energy per parcel",
+  "file": "figures/fig_box_wh_per_parcel.png",
+  "eps": "figures/fig_box_wh_per_parcel.eps",
+  "caption": "Distribution over replications (Energy per parcel). Box = inter-quartile range, line = median, white diamond = mean, dots = individual replications."
+ },
+ {
+  "name": "fig_box_crashes",
+  "title": "Distribution: Drone crashes",
+  "file": "figures/fig_box_crashes.png",
+  "eps": "figures/fig_box_crashes.eps",
+  "caption": "Distribution over replications (Drone crashes). Box = inter-quartile range, line = median, white diamond = mean, dots = individual replications."
+ },
+ {
+  "name": "fig_box_charger_conflicts",
+  "title": "Distribution: Charger conflicts",
+  "file": "figures/fig_box_charger_conflicts.png",
+  "eps": "figures/fig_box_charger_conflicts.eps",
+  "caption": "Distribution over replications (Charger conflicts). Box = inter-quartile range, line = median, white diamond = mean, dots = individual replications."
+ },
+ {
+  "name": "fig_box_to_station",
+  "title": "Distribution: Sent to a charger",
+  "file": "figures/fig_box_to_station.png",
+  "eps": "figures/fig_box_to_station.eps",
+  "caption": "Distribution over replications (Sent to a charger). Box = inter-quartile range, line = median, white diamond = mean, dots = individual replications."
+ },
+ {
+  "name": "fig_box_latency_mean_ms",
+  "title": "Distribution: Decision time, mean",
+  "file": "figures/fig_box_latency_mean_ms.png",
+  "eps": "figures/fig_box_latency_mean_ms.eps",
+  "caption": "Distribution over replications (Decision time, mean). Box = inter-quartile range, line = median, white diamond = mean, dots = individual replications."
+ },
+ {
+  "name": "fig_paired_differences",
+  "title": "Paired differences to B0",
+  "file": "figures/fig_paired_differences.png",
+  "eps": "figures/fig_paired_differences.eps",
+  "caption": "Per-replication difference to B0. Each dot is one replication; the black marker is the mean with its 95 % CI. An interval that does not cross the dashed zero line indicates a consistent difference."
+ },
+ {
+  "name": "fig_scenario_ontime30_per_h",
+  "title": "On-time parcels (<= 30 min) by scenario",
+  "file": "figures/fig_scenario_ontime30_per_h.png",
+  "eps": "figures/fig_scenario_ontime30_per_h.eps",
+  "caption": "Mean per scenario with 95 % CI over its replications (On-time parcels (<= 30 min))."
+ },
+ {
+  "name": "fig_scenario_delivered_per_h",
+  "title": "Deliveries by scenario",
+  "file": "figures/fig_scenario_delivered_per_h.png",
+  "eps": "figures/fig_scenario_delivered_per_h.eps",
+  "caption": "Mean per scenario with 95 % CI over its replications (Deliveries)."
+ },
+ {
+  "name": "fig_scenario_ready_time_mean_s",
+  "title": "Drone ready time, mean by scenario",
+  "file": "figures/fig_scenario_ready_time_mean_s.png",
+  "eps": "figures/fig_scenario_ready_time_mean_s.eps",
+  "caption": "Mean per scenario with 95 % CI over its replications (Drone ready time, mean)."
+ },
+ {
+  "name": "fig_scenario_recovery_failure_rate",
+  "title": "Recovery failure rate by scenario",
+  "file": "figures/fig_scenario_recovery_failure_rate.png",
+  "eps": "figures/fig_scenario_recovery_failure_rate.eps",
+  "caption": "Mean per scenario with 95 % CI over its replications (Recovery failure rate)."
+ },
+ {
+  "name": "fig_per_replication",
+  "title": "Value in each replication",
+  "file": "figures/fig_per_replication.png",
+  "eps": "figures/fig_per_replication.eps",
+  "caption": "Value of every metric in each individual replication."
+ }
+]

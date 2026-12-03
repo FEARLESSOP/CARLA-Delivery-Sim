@@ -588,7 +588,7 @@ def main():
                    help="drone navigation RL brain (off: rule-based, latest: trained model) / ドローン航法ブレイン")
     p.add_argument("--policy-drive", default="off", choices=("off", "latest"),
                    help="pod driving RL brain (off: BasicAgent, latest: trained model) / ポッド運転ブレイン")
-    p.add_argument("--paper1-recovery", default="off", choices=("off", "B0", "B1", "B2", "B3", "B4", "B5"),
+    p.add_argument("--paper1-recovery", default="off", choices=("off", "B0", "B1", "B2", "B3", "B4", "B4F", "B4S", "B4FS", "B5"),
                    help="Paper 1 recovery method after each drone drop (off: the sim's rule) / Paper 1 の回収手法")
     p.add_argument("--paper1-seed", default="0", choices=("0", "1", "2"),
                    help="training seed of the Paper 1 network / Paper 1 の学習シード")
@@ -1356,7 +1356,7 @@ def main():
                     args.policy_nav = req["policy_nav"]
                 if req.get("policy_drive") in ("off", "latest"):
                     args.policy_drive = req["policy_drive"]
-                if req.get("paper1_recovery") in ("off", "B0", "B1", "B2", "B3", "B4", "B5"):
+                if req.get("paper1_recovery") in ("off", "B0", "B1", "B2", "B3", "B4", "B4F", "B4S", "B4FS", "B5"):
                     args.paper1_recovery = req["paper1_recovery"]
                 if str(req.get("paper1_seed")) in ("0", "1", "2"):
                     args.paper1_seed = str(req["paper1_seed"])

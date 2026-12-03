@@ -98,6 +98,9 @@ class Van(object):
     def dock_pos(self):
         return (20.0, 5.0, 0.5)
 
+    def roof(self):
+        return (20.0, 5.0, 2.5)
+
     def release_drone(self, u):
         pass
 
@@ -272,6 +275,30 @@ fake = types.SimpleNamespace(pads=[], release=lambda u: None)
 fl = S.DroneFleet([Unit(3)], fake, BatteryModel(), None, None)
 fl.step(0.0, 0.1, (0.0, 0.0))
 check("a bare station object (no deck) still steps", fl.deck is None)
+
+print("8. Paper 1 station recovery: charge to 90 %, then back to its own pod / 充電後に自分のポッドへ")
+cs = S.ChargeStation([(0.0, 0.0, 0.02), (1.8, 0.0, 0.02)])
+u = Unit(1, 50.0)
+home, other = Van(1), Van(2)
+log = []
+fleet = fleet_for(cs, [u], log)
+fleet.start([])                                  # u parked on pad 1, charging / 充電中
+fleet.p1_home[u.id] = (home, 90.0)
+fleet.request(other, 20.0)
+t = run(fleet, 0.0, 0.5)
+check("not given to another van as a standby", other.incoming is None and u.status in AT_STATION, u.transfers)
+check("stays while below 90 %", home.incoming is None and u.battery.level < 90.0)
+u.battery.level = 90.0
+t = run(fleet, t, 0.6)
+check("at 90 %: flies back to its own pod (own way, not the standby slot)", home.incoming is None
+      and u.status == TO_VAN and u.transfers[-1][1] == 1 and u.id not in fleet.p1_home and fleet.p1_back.get(u.id) is home,
+      u.transfers)
+check("drone_return_home logged", "drone_return_home" in log, log)
+home.incoming = "standby"                        # the pod's own standby call is untouched / 待機機要請はそのまま
+u.arrive = True
+t = run(fleet, t, 0.8)
+check("arrives: joins its pod, the pod's standby call untouched", home.drone is u and home.incoming == "standby"
+      and u.id not in fleet.p1_back and "drone_arrived" in log, log)
 
 print("\n%d failure(s)" % len(FAILS))
 sys.exit(1 if FAILS else 0)

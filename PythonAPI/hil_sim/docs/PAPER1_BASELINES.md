@@ -578,6 +578,197 @@ per-hour figures are normalised). To make the wait result firm, about 4 more see
 needed. 4 日間の合計：注文の待ち時間は 4 日とも B4 が短い（平均 −105 秒、p = 0.07）。
 配達数は日によって勝ち負けがあり、ドローンの帰還は B4 がわずかに遅く、墜落は 4 日中 3 日で B4 が多い。
 
+## 3d. B4F: B4 built on B3 (2026-12-02) / B3 上の B4
+
+**Names (user decision, 2026-12-02).** In the paper the proposed method is **B4 = FA-RAMPPO** (Forecast-Aware
+Rollout-Assisted Maskable PPO) = code id **B4F** (built on B3); the earlier B4 (built on B2) becomes the ablation
+**B4-a = RAMPPO** (Rollout-Assisted Maskable PPO, no forecast inputs) = code id **B4**. Code ids, file tags and the
+running CARLA batch keep B4 / B4F; only displayed names change. 論文では提案手法 B4 = FA-RAMPPO（コード B4F）、
+旧 B4 は除去実験 B4-a = RAMPPO（コード B4）。コード上の ID は変えない。
+
+**Why.** In the overnight CARLA batch (4 order seeds) B3 was the best learned method (77.8 on-time/h; B3 − B2
++12.6, significant) while B4, which runs on B2, stayed near B2 (68.5): with the 95 % gate B4 mostly keeps B2's
+choice. B4 vs B3 also differed in two ways (rollouts and forecast inputs). **B4F** = the same rollouts on B3's
+prior, critic and continuation (forecast observation); every rollout setting is the final B4's (none re-tuned):
+`rollout.py make_rollout_method("B4F")`, `snapshot.checkpoint_for` (B3), tags `B4F_s<seed>_v2`, `run_b4f.sh`.
+In CARLA (`delivery/paper1_bridge.py`) B4F answers in two stages: B3's instant answer is asked at the same time
+and used when the rollout answer is not back within 12 sim s (`TWO_STAGE`, `STAGE_S`). Note: none of B4's CARLA
+skips were late answers; all were unreachable "next stop" choices (B4 11, B3 7, B2 18 in 4 seeds).
+**Validation days** (`tuning_b4f_validation.py`, 7 situations × seeds 2020-2029 × 3 training seeds, paired vs
+B3): B4 +0.47 ± 0.39 on-time/h, −13 ± 23 s ready; B4F +0.57 ± 0.34, −24 ± 18 s.
+**Test** (7 × 30 days × 3 seeds, seed-averaged paired differences, * = 95 % CI excludes 0):
+
+| B4F minus | On time/h | Drop → ready | Delivered/h |
+|---|---|---|---|
+| **B3 (primary)** | **+0.47 [+0.25, +0.69]*** | **−31 [−43, −19] s*** | **+0.33 [+0.12, +0.54]*** |
+| B4 (on B2) | −0.11 [−0.34, +0.11] | −9 [−22, +4] s | −0.12 [−0.33, +0.10] |
+| B2 | +0.45 [+0.20, +0.70]* | −49 [−63, −36] s* | +0.18 [−0.06, +0.42] |
+| B5 | +0.23 [−0.12, +0.57] | −50 [−69, −30] s* | +0.26 [−0.09, +0.61] |
+| B0 | +0.97 [+0.59, +1.36]* | −67 [−86, −48] s* | +0.56 [+0.18, +0.93]* |
+
+B4F: 18.85 on-time/h, 266 s ready, 2.8 charger trips/day, 0.47 s per decision (B4 18.96, 275 s, 0.67 s).
+In the practice world B4F ≈ B4 (B2 and B3 are equal there); the test that matters is CARLA, where B3 ≫ B2:
+B4F joins the 30-seed CARLA batch (`carla_all_add_b4f.sh`, from order seed 11's end).
+B4F は B4 を B3 の上に構築したもの。練習世界では B3 より有意に良く、B4 とほぼ同等。CARLA の 30 シードで比較する。
+
+## 3e. B4FS / B4S: fleet-aware predictive recovery scheduling (2026-12-02) / 艦隊考慮の予測的回収計画
+
+**Names (user decision, 2026-12-02).** **FA-RAMPPO-S** = code id **B4FS** (FA-RAMPPO + fleet-aware recovery
+scheduling, on B3) is the **proposed method**; **RAMPPO-S** = code id **B4S** (on B2, ablation without forecast
+inputs). F = forecast inputs, S = scheduling. FA-RAMPPO (B4F) and RAMPPO (B4) become the no-scheduling ablations.
+Code ids, file tags and the CARLA batch keep B4FS / B4S. 論文名：提案手法 FA-RAMPPO-S（コード B4FS）、
+RAMPPO-S（B4S、予測入力なしの比較）。F＝予測入力、S＝回収計画。
+
+**CARLA (user, 2026-12-02):** added to the batch after order seed 13 (`carla_all_add_b4fs.sh`): seeds 7-13 get
+B4S + B4FS only (paired with the saved baselines), seeds 14-36 all eight methods (B4 / B4F stay paused).
+First live B4FS run (seed 7, 2026-12-02 17:52, `data/delivery/20261202_175222`): 54 decisions, all answered in the
+full stage (delay p50 0.03 s, p95 0.97 s, max 1.2 s, no time-outs), 57 delivered, 0 failed, 0 crashes; choices pod 46,
+pod_next 8, stop after next 0; rollouts on 8 decisions, 2 overrides of B3. **The stop after next never existed in
+CARLA:** the live pod's plan had 0 further stops on 46 decisions and 1 on 8 (a batch of 3-5 orders within 150 m is
+1-2 stops; the next batch is dispatched later), so in CARLA FA-RAMPPO-S = FA-RAMPPO + always-imagined next stop +
+group moves (0 here: no other drone was heading to the same stop). Stated as a CARLA limitation; not changed mid-batch.
+
+**Robustness sweep (evaluation point 6, 2026-12-02, `rl_delivery/research/paper1/robustness/summary.md`):** S1, 30
+paired test days per condition, B0 / B3 / B4F / B4FS. B4FS has the highest on-time/h in all 9 conditions (vs B3
++0.44 to +1.38/h, significant in 6 of 9: not with 20 / 40 % forecast error or 1 charger out); ready time vs B3
+-25 to -64 s (significant in 8 of 9), unresolved lower in all 9; 0 % over the 2 s deadline everywhere (0.02 % at
+demand x2) while B4F misses it on 1.7-8.9 % of decisions. vs B4F: better on on-time, ready and unresolved in every
+condition in direction, significant mainly for ready time (6 of 9) and unresolved (3 of 9); on-time only with 6
+returns at once (+0.83*). B3 degrades under heavy demand (x2: ready 467 s, unresolved 7.1 %, worse than B0).
+頑健性：B4FS は 9 条件すべてで最多の定時配達、期限超過 0 %。
+**Time budget in CARLA (noted 2026-12-02):** the bridge overrides SCHED_KW deadline_s 1.5 s with
+0.8 x STAGE_S (12 sim-s) / measured sim speed (about 4.8 s wall at the batch's 2x pace), so "within the 2 s deadline" is
+exact only in the practice world; in CARLA the limit is the 12 sim-s stage. First live B4FS run: max answer 1.2 s.
+CARLA ではロールアウト期限が 0.8×12 秒÷sim 速度（2 倍速で約 4.8 秒）。論文ではそのように書く。
+
+**CARLA pod fixed to keep working (user, 2026-12-02 22:55).** The user: the LastMile pod must not wait for its drones;
+it keeps delivering as in the practice world and the drones rejoin it at a meeting point. In the batch above it mostly
+waited: `planning.plan_batch` ordered stops by shortest path (the drone stop often last), `lmp_van.meet_point` allowed
+the next stop only at the map's City-Map meeting points, and 90 % drone orders left most batches without a ground stop.
+New option `delivery_sim.py --pod-keeps-working` (default off): the drone stop comes first, the pod's face-to-face stops
+follow, drones rejoin at the next stop even when it is not a City-Map meeting point (never over a no-fly zone).
+`carla_all_methods.py --drone-prob 0.6 --pod-keeps-working`; new batch **`carla_all_v2/`** (unit p1-carla-v2, seeds
+7-36, off B0 B1 B2 B3 B5 B4S B4FS), checked live: plan `drone(1,2,3) -> face_to_face(5) -> face_to_face(4)`, drones
+"meet the pod at the next stop", pod drives off after launching. The old set `carla_all/` ("pod waits", 90 % drone
+orders: seeds 7-12 complete for all 10 methods, seed 13 partial) is kept as a separate supporting condition.
+Trained models are not affected (they were trained in the practice world, where the pod already keeps working).
+CARLA のポッドは待たずに配達を続けるよう修正（新オプション、新バッチ carla_all_v2）。旧データは別条件として保存。
+CARLA の初回 B4FS：次の次の停車地は計画上存在しない（バッチが 1〜2 停車地のため）。バッチ途中では変更しない。
+
+**CARLA calibration of the rollout copy (user, option A, 2026-12-03).** After seeds 7-8 of `carla_all_v2/`,
+RAMPPO-S / FA-RAMPPO-S took ~97 s drop -> landed vs B3 72 s. Split (events.csv): flight and landing equal for all
+methods; the gap was waiting for the pod. FA-RAMPPO-S's own "meet at the pod's meeting stop" took 74 s (= B3); its
+6 "meet a stop further on" choices took 233 s (predicted 124 s) and added ~22 s to its mean. Replaying the recorded
+snapshots in the copy (`carla_calibrate.py check`) showed why: the copy's pod followed the practice pod rule
+(locker trips for the CARLA pod orders, charging) instead of the live plan, knew neither the launches still to do
+at the drone stop (~40 s each) nor the work per stop, landed drones 15 s apart (CARLA ~21 s) and drove ~1.5x too
+fast: copy vs CARLA mean error -763 s, median |error| 190 s (B0/B2/B3/B4S/B4FS decisions, seeds 7-8). Ruled out:
+rollouts slowing the pods (worker processes, equal pod leg times), the snapshot hiding stops (3 cases).
+**Fix (rollout methods B4, B4F, B4S, B4FS, B5 only; practice world unchanged, checked: B0 / B3 day rows identical,
+B4FS with an unlimited rollout budget reproduces the sweep's 21.33/h, 297.5 s):** `world.py` live plan
+(`pod["plan"]`, `PLAN_ACT`, `_plan_act`, `_plan_eta`, `land_s`): the copy's pod launches the drones left at its stop
+(`launch_s` each), drives the plan's stops in order (road time x `time_x`), works `stop_s` at each, delivers the pod
+orders within 30 m of a stop there, waits at the meeting stop for its drones, landings start `arrive_s` after arrival,
+`land_s` apart; `estimate()` uses the same plan. `snapshot.py` builds it from snapshot `"cal"` (`CAL_METHODS`);
+`delivery/paper1_bridge.py` adds `"cal"` from `rl_delivery/paper1/carla_cal.json` for the rollout methods.
+Constants measured by `rl_delivery/research/paper1/carla_calibrate.py measure` on **calibration order seed 40**
+(not a test seed; `carla_cal_runs/`, B0, 45 sim-min). With the dev constants (seeds 7-8: launch 40.4 s, stop 22.1 s,
+arrive 35.1 s, land 21.1 s, time_x 1.51) the replay error fell to mean -10 s, median |error| 21 s.
+Batch: the uncalibrated B5 / B4S / B4FS runs of seeds 7-9 moved to `superseded_uncalibrated` in
+`carla_all_runs.json` (backup `carla_all_runs.before_cal.json`) and are rerun; off, B0-B3 runs are kept.
+Test: `tests/test_paper1_bridge.py calibrated()`.
+CARLA 較正：ロールアウト手法の複製のポッドが実機の計画に従うように修正（発進・停車地作業・着陸間隔・道路時間を
+試験外シード 40 で実測）。練習世界の結果は不変。B5・B4S・B4FS のシード 7〜9 を再実行。
+
+**Station recoveries and the CARLA recovery measure (user, a + b, 2026-12-03).** Seeds 7-10 (calibrated) showed
+B5 "fastest" (51 s) because `carla_ab_run.ready_times` counted only landings on the own pod (`drone_home`).
+B5 sent 95-97 % drones to a charger; in CARLA such a drone stayed at the station as a standby for any van
+(`standby_sent` after ~16 min on average, 21 never back), while Paper 1 (and the practice copy) defines a station as
+energy only, the drone flying back to its pod. (a) **Measure:** `carla_ab_run.recovery_times()` = drop -> back on a
+pod (`drone_home` or `drone_arrived`), crash in between = recovery failure, not back in 30 min = unresolved;
+the Paper 1 folder's `carla_all_analysis.py` uses it (`recovery_mean_s`, `recovery_p95_s`, `recovery_fail_share`,
+`unresolved_share`; `ready_mean_s` kept in the raw json, not reported). Seeds 7-10: B5 139 s / 9.6 % unresolved
+(worst), off 88, B3 93, RAMPPO-S 87, FA-RAMPPO-S 97. (b) **CARLA:** `station.DroneFleet.p1_home` +
+`_p1_return()`: a Paper 1 station recovery (`paper1_bridge._to_station`) charges to `STATION_CHARGE_PCT` 90 %, then
+flies back to its own pod (`drone_return_home`), never a standby for another van; test `test_station_deck.py`
+section 8. B5 seeds 7-10 and B0 seeds 8, 10 (one station choice each) moved to `superseded_station` and rerun.
+Also found: FA-RAMPPO-S overrode B3 in 5 of 102 CARLA decisions (RAMPPO-S: B2 in 2 of 105); its costly "meet a
+stop further on" picks (~7, 240-300 s) are B3's own choices kept because the rollouts cannot separate them (2-3 min
+of not-ready drone time is small next to the noise of imagined deliveries; override needs 2 paired SE). Plain B3's
+same picks are mostly impossible in CARLA (no later stop) and fall back to the meeting stop. User decision: the
+method stays as it is (no tie-break), reported as found.
+充電所回収：CARLA では充電所の待機機になっていた（回収時間の指標から漏れていた）。指標を修正し、充電後は自分の
+ポッドへ戻すよう修正（Paper 1 の定義）。B5 のシード 7〜10、B0 のシード 8・10 を再実行。手法は変更しない。
+
+**Why (CARLA diagnosis, order seeds 7-11, all 8 methods).** After 5 seeds B4F was 9.8 on-time/h below B3
+(paired, significant), yet B4F **overrode B3 in only 2 of 244 CARLA decisions** (B4 overrode B2 in 7 of 239):
+in CARLA they are B3 / B2, and the gap is run-to-run CARLA variation (paired sd ≈ 7.5/h), not their choices.
+The choice had little leverage: one per drop, 3 options, ~92 % "back to the pod" (= the default) for every
+learned method; recovery time was the same (B4F − B3 −1 s). Where the time goes (events.csv): orders wait
+465-580 s before launch (~90 % of the lead time), drones hover 26-37 s per return for the pod (27-31
+drone-min per run), pods dwell 210-240 s per stop, mostly waiting for the drones due there. Second cause: the
+imagined futures rebuilt the pod but let it follow the practice world's pod rule, not the CARLA pod's plan.
+**User decision (paper title "Fleet-Aware Predictive Recovery Scheduling for Multi-Drone Last-Mile
+Delivery"):** a fleet-aware redesign of both; B4 / B4F leave the CARLA batch after order seed 12
+(`carla_all_pause_b4.sh`; their seeds 7-12 stay as the v1 ablation) until the new versions are validated.
+CARLA 診断：B4F が B3 の選択を覆したのは 244 回中 2 回だけで、CARLA では実質 B3 と同じ（差は実行ごとのばらつき）。
+回収判断の影響が小さかったため、艦隊を考慮した再設計を行う（ユーザー決定）。
+
+**What changes (code ids B4FS = on B3, proposed; B4S = on B2, ablation; old B4 / B4F untouched):**
+1. **More meeting choices.** `Paper1World.sched_options()` = the method options + `("pod", 2)` = meet the pod at
+   the stop after its next one (`_next_stop(pod, k)`, `estimate()` adds that stop's work, `STOP_WORK_S`). It is
+   appended, so the policy's indices / observations (B2, B3 networks) are unchanged; only the scheduler uses it.
+2. **Every meeting option is imagined** (`RolloutMethod(sched=True)`): the policy's top-K plus all feasible
+   meeting options, even when the policy is ≥ 95 % sure (the gate then only skips its other options).
+3. **Fleet score** (`fleet_w`): the imagined return also pays per order-minute of waiting parcels and per
+   minute the pod stands at its meeting point waiting for drones (`Paper1World._log`: `p1.order_wait_s`,
+   `p1.pod_wait_s`; the training reward has neither). Override of the policy still needs `margin_se` paired SEs.
+4. **CARLA** (`delivery/paper1_bridge.py SCHED`): the snapshot carries the pod's real next two stops
+   (`next_stops`; `snapshot.py` → `next_stops_override`, an empty list = no stop to meet at), the answer may be
+   `pod_next2`, and drones flying back to the same stop move with the deciding drone (the practice world's
+   pod-level meeting point), so the pod does not wait at the old stop; two-stage answers (B4FS → B3, B4S → B2).
+   Done 2026-12-03 ("CARLA calibration of the rollout copy" above): the imagined pod follows the CARLA plan's
+   stop sequence, with measured launch, stop, landing and road times.
+Files: `rollout.py` (`FLEET_W`, `SCHED_KW`, `make_rollout_method("B4S"/"B4FS")`), `world.py`, `snapshot.py`,
+`methods.py`, `evaluate.py` (columns `to_next2`, `pod_wait_min`, `order_wait_min`), the bridge + its test,
+`tuning_b4fs_validation.py` (+ `.log`, `.json`), `run_b4fs.sh`.
+変更点：合流候補の追加（次の次の停車地）、合流の全候補を常に想像、艦隊の項（待ち注文・ポッドの待ち時間）を
+採点に追加、CARLA では実機の予定停車地を使い、同じ合流地点へ戻る機体をまとめて移す。
+
+**The six evaluation points (user, 2026-12-02): the method is built for them and every report shows them.**
+評価の 6 観点（ユーザー指定）。手法はこれを目標に設計し、すべての報告で示す。
+
+| # | Point | Measure (practice world: `p1_kpi` / `evaluate.py`) | What B4FS does for it |
+|---|---|---|---|
+| 1 | Delivery performance | `ontime30_per_h`, `ontime30_share` (on time / offered orders) | fleet score: on-time deliveries + order-minutes waiting |
+| 2 | Recovery efficiency | `ready_time_mean_s`, `ready_time_p95_s` (drop → docked with ≥ 45 %) | not-ready drone-minutes in the score; meeting choices that cut the pod's wait |
+| 3 | Recovery reliability | `recovery_fail_share` (lost between drop and ready / drops), `unresolved_share` (neither ready nor failed 30 min after the drop, `FOLLOW_UP_S`) | failure penalty (w_f) in every imagined future |
+| 4 | Energy efficiency | `fleet_wh_per_delivery` = (drone flight energy incl. hover and empty returns + pod traction) / completed deliveries; `drone_wh_per_delivery` | energy term (w_e) |
+| 5 | Computational feasibility | `latency_p95_ms`, `deadline_miss_share` (> `DECISION_DEADLINE_S` = 2 s wall) | anytime rollouts: stop at 1.5 s and decide from the finished rounds (≥ 2), else the policy's choice; CARLA: two-stage answer |
+| 6 | Scalability and robustness | the above under stress (`Paper1World(stress=...)`, `evaluate.py --stress`): `rate_x` demand, `burst` simultaneous returns, `fc_err` forecast error (travel time, demand, wind as the methods see them; drawn per day from its own generator, the true world unchanged), `outage_n` chargers out all day; `robustness_sweep.py` (one factor at a time, test days, paired vs B3) | robust rollouts (`robust_sd`): each imagined future samples a travel-time and demand error |
+
+**Validation** (`tuning_b4fs_validation.log/.json`, validation days only, 210 paired days; final design: deadline
+1.5 s, anytime): B3 18.26 on-time/h (72.4 % of offered), 308 s ready; B4F 18.83, 284 s; B4FS variants vs B3:
+S0 (no extra terms) **+0.73 ± 0.37 on-time/h, −60 ± 19 s ready**, unresolved 1.25 % (B3 2.56 %), 382 Wh/delivery
+(B3 395), p95 1.47 s, 0 % over 2 s (B4F 2.6 %); S1 (0.05) +0.70, −50 s; S2 (0.1) +0.74, −61 s but failures
+3.08 %; R1 (robust sd 0.15) +0.54, −37 s. vs B4F: S0 +0.15 ± 0.33 on-time, **−36 ± 14 s ready**. With 30 %
+forecast error (105 days) S1 +0.87 ± 0.49 and R1 +0.84 ± 0.53 vs B3 (no gain from robust sampling).
+**Chosen: S0** (no extra fleet terms, no robust sampling): the gain comes from the wider, always-imagined meeting
+choices; pod waiting did not fall in the practice world (16.7 vs 15.6 min). 検証の結果 S0 を採用。
+
+**Test days** (2026-12-02, `run_b4fs.sh`, tags `B4FS_s<seed>_v2`, `B4S_s<seed>_v2`; 7 situations × 30 paired days,
+seed-averaged per day, 210 days, vs the published test runs): B4FS 19.12 on-time/h (75.7 % of offered) **vs B3
++0.73 ± 0.23**, vs B4F **+0.27 ± 0.19**; ready 253 s, **vs B3 −44 ± 13 s**, vs B4F **−13 ± 9 s**; ready p95 806 s
+(B3 902, B4F 835); recovery failures 2.18 % (B3 2.26 %, n.s.); unresolved at 30 min 1.46 %; 382 fleet Wh per
+delivery; drone Wh/parcel 98 (B3 105*); latency p95 1.50 s, 0 % over 2 s. B4S (on B2): 19.05 (+0.67 vs B3, +0.20
+vs B4F n.s.), 256 s. Six-point baseline columns: `rerun_baselines_6p.sh` re-runs B0-B5, B4, B4F with the current
+code (tags `*_v2_6p`; B0 reproduced the published file on all 210 days, so the code changes leave baselines
+unchanged). 試験日でも B3 より +0.73 件/時・−44 秒、FA-RAMPPO より +0.27 件/時・−13 秒（有意）。
+
+CARLA (same six from `events.csv` / `paper1_decisions.json`): on time / offered orders, drop → landed in the pod,
+crashes after the drop and drops not home within 30 min, drone + pod energy per delivery where logged, answer
+delay vs the 12 sim-s stage limit; stress in CARLA = more seeds per demand level (not run yet).
+
 ## 4. Existing data (2026-11-12) and why it is not valid / 既存データと無効な理由
 
 Produced by Google Antigravity with `rl_delivery/research/run_paper1_benchmark.py`

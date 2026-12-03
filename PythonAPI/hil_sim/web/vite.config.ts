@@ -12,9 +12,10 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': path.resolve(__dirname, './src') } },
   server: { proxy: Object.fromEntries(API.map((p) => [p, 'http://localhost:5000'])) },
-  // three pages: the dashboard and the Paper 1 / Paper 2 results pages (served at /paper1, /paper2)
-  // 2 ページ：ダッシュボードと Paper 1 結果ページ
+  // four pages: the dashboard, the Paper 1 / Paper 2 results pages (/paper1, /paper2) and the
+  // research page (/research: run, compare and export every study)
+  // 4 ページ：ダッシュボード、Paper 1・2 結果ページ、研究ページ（/research）
   build: { outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 1500,
     rollupOptions: { input: { main: path.resolve(__dirname, 'index.html'), paper1: path.resolve(__dirname, 'paper1.html'),
-      paper2: path.resolve(__dirname, 'paper2.html') } } },
+      paper2: path.resolve(__dirname, 'paper2.html'), research: path.resolve(__dirname, 'research.html') } } },
 })

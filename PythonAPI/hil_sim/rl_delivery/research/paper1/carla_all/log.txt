@@ -1,0 +1,184 @@
+12-01 17:12:36 relaunch requested: --drone-prob 0.9 --seed 7 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-01 17:13:59 run B1 (ckpt seed 0) started: pid 2199410, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_171349
+12-01 17:36:41 run B1 seed 7: done (23.0 wall min)
+12-01 17:36:59 run B4 (ckpt seed 0) started: pid 2205771, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_173650
+12-01 17:59:41 run B4 seed 7: done (23.0 wall min)
+12-01 17:59:59 run B2 (ckpt seed 0) started: pid 2212061, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_175949
+12-01 18:22:41 run B2 seed 7: done (23.0 wall min)
+12-01 18:22:59 run B0 (ckpt seed 0) started: pid 2219260, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_182250
+12-01 18:41:21 run B0 seed 7: CARLA down (18.7 wall min)
+12-01 18:41:21 relaunch requested: --drone-prob 0.9 --seed 7 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-01 18:42:43 run B0 (ckpt seed 0) started: pid 2229363, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_184234
+12-01 19:05:25 run B0 seed 7: done (23.0 wall min)
+12-01 19:05:43 run B3 (ckpt seed 0) started: pid 2238701, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_190534
+12-01 19:28:26 run B3 seed 7: done (23.0 wall min)
+12-01 19:28:44 run off (ckpt seed 0) started: pid 2245456, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_192835
+12-01 19:51:26 run off seed 7: done (23.0 wall min)
+12-01 19:51:44 run B5 (ckpt seed 0) started: pid 2252003, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_195134
+12-01 20:14:26 run B5 seed 7: done (23.0 wall min)
+12-01 20:14:34 seed 7 finished: 7 ok
+12-01 20:14:34 relaunch requested: --drone-prob 0.9 --seed 8 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-01 20:15:56 run B0 (ckpt seed 1) started: pid 2259587, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_201546
+12-01 20:38:38 run B0 seed 8: done (23.0 wall min)
+12-01 20:38:56 run B4 (ckpt seed 1) started: pid 2266487, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_203847
+12-01 21:01:39 run B4 seed 8: done (23.0 wall min)
+12-01 21:01:57 run B5 (ckpt seed 1) started: pid 2273059, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_210147
+12-01 21:24:39 run B5 seed 8: done (23.0 wall min)
+12-01 21:24:57 run off (ckpt seed 1) started: pid 2279728, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_212448
+12-01 21:47:39 run off seed 8: done (23.0 wall min)
+12-01 21:47:57 run B1 (ckpt seed 1) started: pid 2286363, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_214748
+12-01 22:10:39 run B1 seed 8: done (23.0 wall min)
+12-01 22:10:57 run B2 (ckpt seed 1) started: pid 2292955, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_221047
+12-01 22:33:39 run B2 seed 8: done (23.0 wall min)
+12-01 22:33:57 run B3 (ckpt seed 1) started: pid 2299640, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_223348
+12-01 22:56:40 run B3 seed 8: done (23.0 wall min)
+12-01 22:56:48 seed 8 finished: 7 ok
+12-01 22:56:48 relaunch requested: --drone-prob 0.9 --seed 9 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-01 22:58:10 run B3 (ckpt seed 2) started: pid 2307333, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_225800
+12-01 23:20:52 run B3 seed 9: done (23.0 wall min)
+12-01 23:21:10 run B5 (ckpt seed 2) started: pid 2313965, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_232101
+12-01 23:43:52 run B5 seed 9: done (23.0 wall min)
+12-01 23:44:10 run B1 (ckpt seed 2) started: pid 2320669, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261201_234401
+12-02 00:06:52 run B1 seed 9: done (23.0 wall min)
+12-02 00:07:10 run B4 (ckpt seed 2) started: pid 2327325, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_000702
+12-02 00:29:53 run B4 seed 9: done (23.0 wall min)
+12-02 00:30:11 run B2 (ckpt seed 2) started: pid 2333917, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_003001
+12-02 00:52:53 run B2 seed 9: done (23.0 wall min)
+12-02 00:53:11 run off (ckpt seed 2) started: pid 2340561, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_005301
+12-02 01:15:53 run off seed 9: done (23.0 wall min)
+12-02 01:16:11 run B0 (ckpt seed 2) started: pid 2347028, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_011602
+12-02 01:38:53 run B0 seed 9: done (23.0 wall min)
+12-02 01:39:01 seed 9 finished: 7 ok
+12-02 01:39:01 relaunch requested: --drone-prob 0.9 --seed 10 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 01:40:23 run B2 (ckpt seed 0) started: pid 2354709, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_014014
+12-02 02:03:06 run B2 seed 10: done (23.0 wall min)
+12-02 02:03:24 run B1 (ckpt seed 0) started: pid 2361464, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_020315
+12-02 02:26:06 run B1 seed 10: done (23.0 wall min)
+12-02 02:26:24 run B5 (ckpt seed 0) started: pid 2368760, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_022615
+12-02 02:49:06 run B5 seed 10: done (23.0 wall min)
+12-02 02:49:24 run off (ckpt seed 0) started: pid 2375421, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_024914
+12-02 03:12:06 run off seed 10: done (23.0 wall min)
+12-02 03:12:24 run B0 (ckpt seed 0) started: pid 2381960, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_031215
+12-02 03:35:06 run B0 seed 10: done (23.0 wall min)
+12-02 03:35:24 run B3 (ckpt seed 0) started: pid 2388630, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_033515
+12-02 03:58:06 run B3 seed 10: done (23.0 wall min)
+12-02 03:58:25 run B4 (ckpt seed 0) started: pid 2395384, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_035816
+12-02 04:21:07 run B4 seed 10: done (23.0 wall min)
+12-02 04:21:15 seed 10 finished: 7 ok
+12-02 04:21:15 ALL_DONE
+=== 12-02 07:05 extension to 30 seeds: seeds 11-36 (7-10 already done) ===
+12-02 07:05:30 relaunch requested: --drone-prob 0.9 --seed 11 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 07:13:38 CARLA segfaulted while loading OitaKosen (07:07); batch restarted under carla_all_supervise.sh / 再開
+12-02 07:13:38 relaunch requested: --drone-prob 0.9 --seed 11 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 07:14:55 run B4 (ckpt seed 1) started: pid 2458654, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_071445
+12-02 07:37:37 run B4 seed 11: done (23.0 wall min)
+12-02 07:37:55 run B0 (ckpt seed 1) started: pid 2488559, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_073747
+12-02 08:00:58 run B0 seed 11: done (23.3 wall min)
+12-02 08:01:16 run B3 (ckpt seed 1) started: pid 2496650, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_080108
+12-02 08:23:58 run B3 seed 11: done (23.0 wall min)
+12-02 08:24:16 run B2 (ckpt seed 1) started: pid 2504470, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_082407
+12-02 08:46:59 run B2 seed 11: done (23.0 wall min)
+12-02 08:47:17 run off (ckpt seed 1) started: pid 2511613, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_084707
+12-02 09:09:59 run off seed 11: done (23.0 wall min)
+12-02 09:10:17 run B5 (ckpt seed 1) started: pid 2518342, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_091008
+12-02 09:32:59 run B5 seed 11: done (23.0 wall min)
+12-02 09:33:17 run B1 (ckpt seed 1) started: pid 2525315, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_093308
+12-02 09:55:59 run B1 seed 11: done (23.0 wall min)
+12-02 09:56:07 seed 11 finished: 7 ok
+12-02 09:56:07 relaunch requested: --drone-prob 0.9 --seed 12 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 10:00:08 === B4F (B4 on B3) added: seeds 7-36, methods off B0 B1 B2 B3 B4 B4F B5 (B4 and B4F both to 30 seeds, user) ===
+12-02 10:00:08 relaunch requested: --drone-prob 0.9 --seed 7 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 10:01:30 run B4F (ckpt seed 0) started: pid 2534909, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_100120
+12-02 10:24:12 run B4F seed 7: done (23.0 wall min)
+12-02 10:24:20 seed 7 finished: 8 ok
+12-02 10:24:20 relaunch requested: --drone-prob 0.9 --seed 8 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 10:25:43 run B4F (ckpt seed 1) started: pid 2543143, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_102533
+12-02 10:48:25 run B4F seed 8: done (23.0 wall min)
+12-02 10:48:33 seed 8 finished: 8 ok
+12-02 10:48:33 relaunch requested: --drone-prob 0.9 --seed 9 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 10:49:55 run B4F (ckpt seed 2) started: pid 2550778, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_104945
+12-02 11:12:37 run B4F seed 9: done (23.0 wall min)
+12-02 11:12:45 seed 9 finished: 8 ok
+12-02 11:12:45 relaunch requested: --drone-prob 0.9 --seed 10 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 11:14:07 run B4F (ckpt seed 0) started: pid 2559678, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_111359
+12-02 11:36:50 run B4F seed 10: done (23.0 wall min)
+12-02 11:36:58 seed 10 finished: 8 ok
+12-02 11:36:58 relaunch requested: --drone-prob 0.9 --seed 11 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 11:38:20 run B4F (ckpt seed 1) started: pid 2567626, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_113810
+12-02 12:14:03 run B4F seed 11: done (36.0 wall min)
+12-02 12:14:11 seed 11 finished: 8 ok
+12-02 12:14:11 relaunch requested: --drone-prob 0.9 --seed 12 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 12:15:37 run B3 (ckpt seed 2) started: pid 2579867, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_121528
+12-02 12:38:19 run B3 seed 12: done (23.0 wall min)
+12-02 12:38:37 run off (ckpt seed 2) started: pid 2610092, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_123831
+12-02 13:01:40 run off seed 12: done (23.3 wall min)
+12-02 13:01:58 run B1 (ckpt seed 2) started: pid 2619646, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_130150
+12-02 13:25:01 run B1 seed 12: done (23.3 wall min)
+12-02 13:25:19 run B5 (ckpt seed 2) started: pid 2626655, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_132512
+12-02 13:48:22 run B5 seed 12: done (23.3 wall min)
+12-02 13:48:40 run B2 (ckpt seed 2) started: pid 2635467, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_134832
+12-02 14:11:42 run B2 seed 12: done (23.3 wall min)
+12-02 14:12:01 run B4F (ckpt seed 2) started: pid 2645238, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_141153
+12-02 14:35:03 run B4F seed 12: done (23.3 wall min)
+12-02 14:35:21 run B0 (ckpt seed 2) started: pid 2653331, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_143513
+12-02 14:58:04 run B0 seed 12: done (23.0 wall min)
+12-02 14:58:22 run B4 (ckpt seed 2) started: pid 2662093, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_145815
+12-02 15:21:25 run B4 seed 12: done (23.3 wall min)
+12-02 15:21:33 seed 12 finished: 8 ok
+12-02 15:21:33 relaunch requested: --drone-prob 0.9 --seed 13 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 15:25:36 === B4 and B4F paused (fleet-aware versions being built, user): seeds 7-36, methods off B0 B1 B2 B3 B5 ===
+12-02 15:25:36 relaunch requested: --drone-prob 0.9 --seed 13 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 15:27:01 run B5 (ckpt seed 0) started: pid 2743969, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_152654
+12-02 15:50:04 run B5 seed 13: done (23.3 wall min)
+12-02 15:50:22 run off (ckpt seed 0) started: pid 2751137, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_155015
+12-02 16:13:25 run off seed 13: done (23.3 wall min)
+12-02 16:13:43 run B3 (ckpt seed 0) started: pid 2758783, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_161336
+12-02 16:36:46 run B3 seed 13: done (23.3 wall min)
+12-02 16:37:04 run B0 (ckpt seed 0) started: pid 2766745, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_163656
+12-02 17:00:07 run B0 seed 13: done (23.3 wall min)
+12-02 17:00:25 run B1 (ckpt seed 0) started: pid 2774072, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_170019
+12-02 17:23:28 run B1 seed 13: done (23.3 wall min)
+12-02 17:23:46 run B2 (ckpt seed 0) started: pid 2781342, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_172341
+12-02 17:46:49 run B2 seed 13: done (23.3 wall min)
+12-02 17:46:57 seed 13 finished: 6 ok
+12-02 17:46:57 relaunch requested: --drone-prob 0.9 --seed 14 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 17:51:04 === B4FS and B4S added (fleet-aware recovery scheduling, user): seeds 7-36, methods off B0 B1 B2 B3 B5 B4S B4FS ===
+12-02 17:51:04 relaunch requested: --drone-prob 0.9 --seed 7 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 17:52:29 run B4FS (ckpt seed 0) started: pid 2790980, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_175222
+12-02 18:15:32 run B4FS seed 7: done (23.3 wall min)
+12-02 18:15:50 run B4S (ckpt seed 0) started: pid 2797539, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_181542
+12-02 18:38:32 run B4S seed 7: done (23.0 wall min)
+12-02 18:38:40 seed 7 finished: 10 ok
+12-02 18:38:40 relaunch requested: --drone-prob 0.9 --seed 8 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 18:40:02 run B4S (ckpt seed 1) started: pid 2804889, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_183953
+12-02 19:02:44 run B4S seed 8: done (23.0 wall min)
+12-02 19:03:02 run B4FS (ckpt seed 1) started: pid 2811336, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_190253
+12-02 19:25:45 run B4FS seed 8: done (23.0 wall min)
+12-02 19:25:53 seed 8 finished: 10 ok
+12-02 19:25:53 relaunch requested: --drone-prob 0.9 --seed 9 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 19:27:15 run B4FS (ckpt seed 2) started: pid 2818806, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_192706
+12-02 19:49:57 run B4FS seed 9: done (23.0 wall min)
+12-02 19:50:15 run B4S (ckpt seed 2) started: pid 2825515, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_195005
+12-02 20:12:57 run B4S seed 9: done (23.0 wall min)
+12-02 20:13:05 seed 9 finished: 10 ok
+12-02 20:13:05 relaunch requested: --drone-prob 0.9 --seed 10 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 20:14:27 run B4S (ckpt seed 0) started: pid 2832732, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_201418
+12-02 20:37:10 run B4S seed 10: done (23.0 wall min)
+12-02 20:37:28 run B4FS (ckpt seed 0) started: pid 2839303, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_203718
+12-02 21:00:10 run B4FS seed 10: done (23.0 wall min)
+12-02 21:00:18 seed 10 finished: 10 ok
+12-02 21:00:18 relaunch requested: --drone-prob 0.9 --seed 11 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 21:01:40 run B4FS (ckpt seed 1) started: pid 2847061, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_210131
+12-02 21:24:22 run B4FS seed 11: done (23.0 wall min)
+12-02 21:24:40 run B4S (ckpt seed 1) started: pid 2853853, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_212430
+12-02 21:47:22 run B4S seed 11: done (23.0 wall min)
+12-02 21:47:30 seed 11 finished: 10 ok
+12-02 21:47:30 relaunch requested: --drone-prob 0.9 --seed 12 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 21:48:53 run B4FS (ckpt seed 2) started: pid 2861336, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_214843
+12-02 22:11:35 run B4FS seed 12: done (23.0 wall min)
+12-02 22:11:53 run B4S (ckpt seed 2) started: pid 2868173, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_221143
+12-02 22:34:35 run B4S seed 12: done (23.0 wall min)
+12-02 22:34:43 seed 12 finished: 10 ok
+12-02 22:34:43 relaunch requested: --drone-prob 0.9 --seed 13 --battery-drain 0.0667 --charge-fast 0.0556 --charge-slow 0.0278 speed 2.0
+12-02 22:36:05 run B4S (ckpt seed 0) started: pid 2875338, /home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/data/delivery/20261202_223556
+12-02 22:55:21 === stopped (user, 2026-12-02): CARLA pod fixed to keep working; new batch in carla_all_v2 (pod keeps working, 60 % drone orders). This set ('pod waits', 90 % drone orders) ends with seeds 7-12 complete for all methods; seed 13 has the 6 baselines + B4S ===

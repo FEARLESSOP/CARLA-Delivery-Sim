@@ -1,0 +1,95 @@
+{
+ "study": "paper1",
+ "folder": "imported_published_practice_v2",
+ "type": "study",
+ "world": "practice",
+ "name": "Published Paper 1 study, practice world v2",
+ "source": "/home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/rl_delivery/research/paper1",
+ "tags": {
+  "B0": [
+   "B0_v2"
+  ],
+  "B1": [
+   "B1_s0_v2",
+   "B1_s1_v2",
+   "B1_s2_v2"
+  ],
+  "B2": [
+   "B2_s0_v2",
+   "B2_s1_v2",
+   "B2_s2_v2"
+  ],
+  "B3": [
+   "B3_s0_v2",
+   "B3_s1_v2",
+   "B3_s2_v2"
+  ],
+  "B4": [
+   "B4_s0_v2",
+   "B4_s1_v2",
+   "B4_s2_v2"
+  ],
+  "B5": [
+   "B5_v2"
+  ],
+  "POD": [
+   "POD_v2"
+  ],
+  "B4conf": [
+   "B4conf_s0_v2",
+   "B4conf_s1_v2",
+   "B4conf_s2_v2"
+  ]
+ },
+ "methods": [
+  "B0",
+  "B1",
+  "B2",
+  "B3",
+  "B4",
+  "B5",
+  "POD",
+  "B4conf"
+ ],
+ "params": {
+  "world_version": "v2",
+  "seeds": 30,
+  "scenarios": [
+   "S1_normal",
+   "S2_rush_hour",
+   "S3_pod_delay",
+   "S4_station_outage",
+   "S5_high_wind",
+   "S6_burst_returns",
+   "S7_unseen_customers"
+  ],
+  "train_seeds": [
+   "0",
+   "1",
+   "2"
+  ]
+ },
+ "reproduce": "rl_delivery/research/paper1/run_v2.sh (B1-B3), run_b4_v2.log (B4); evaluate.py --world v2 --seeds 30 --workers 12 --tag <M>[_s<seed>]_v2",
+ "id": "paper1--imported_published_practice_v2",
+ "dir": "/home/inouelab/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/rl_delivery/research/runs_ui/paper1/imported_published_practice_v2",
+ "imported": true,
+ "reference": "B0",
+ "metrics": [
+  "ontime30_per_h",
+  "delivered_per_h",
+  "ready_time_mean_s",
+  "recovery_failure_rate",
+  "ontime15_per_h",
+  "ontime60_per_h",
+  "lead_mean_s",
+  "lead_p95_s",
+  "ready_time_p95_s",
+  "wait_drone_min",
+  "wh_per_parcel",
+  "crashes",
+  "charger_conflicts",
+  "to_station",
+  "latency_mean_ms"
+ ],
+ "created": 1795163259.1213849
+}

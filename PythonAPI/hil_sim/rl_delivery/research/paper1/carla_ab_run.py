@@ -97,6 +97,44 @@ def ready_times(run):
     return out
 
 
+def recovery_times(run, follow_up_s=1800.0):
+    """Paper 1 evaluation points 2-3 from events.csv (2026-12-03): per drone delivery, drop -> back on a pod,
+    whether it lands on its pod (drone_home) or arrives from a charging station (drone_arrived). ready_times()
+    above counts only pod landings, so a station recovery was left out (B5 looked fast). A crash in between is a
+    recovery failure; not back (nor failed) within follow_up_s is unresolved; drops too close to the run's end to
+    tell are left out. Returns {"times": [...], "drops", "failed", "unresolved", "decided"}.
+    評価観点 2〜3：投下からポッドに戻るまで（ポッド着陸または充電所から到着）。途中の墜落は回収失敗、
+    follow_up_s 以内に戻らなければ未解決。"""
+    order_drone, pend, out = {}, {}, {"times": [], "drops": 0, "failed": 0, "unresolved": 0, "decided": 0}
+    t_end = 0.0
+    with open(os.path.join(run, "events.csv")) as f:
+        for r in csv.DictReader(f):
+            t, ev, det = float(r["sim_t"]), r["event"], r.get("detail", "") or ""
+            t_end = max(t_end, t)
+            m = re.match(r"D(\d+)", det)
+            d = m.group(1) if m else None
+            if ev == "drone_launch" and r.get("order") and d:
+                order_drone[r["order"]] = d
+            elif ev == "delivered" and r.get("kind") == "drone" and r.get("order") in order_drone:
+                pend[order_drone[r["order"]]] = t
+                out["drops"] += 1
+            elif d in pend:
+                if ev in ("drone_home", "drone_arrived"):
+                    dt = t - pend.pop(d)
+                    if dt <= follow_up_s:
+                        out["times"].append(dt)
+                    else:
+                        out["unresolved"] += 1
+                elif ev == "drone_crash":
+                    pend.pop(d)
+                    out["failed"] += 1
+    for d, t0 in pend.items():
+        if t_end - t0 >= follow_up_s:
+            out["unresolved"] += 1
+    out["decided"] = len(out["times"]) + out["failed"] + out["unresolved"]
+    return out
+
+
 def summarise(run):
     s = json.load(open(os.path.join(run, "summary.json")))
     rt = ready_times(run)
