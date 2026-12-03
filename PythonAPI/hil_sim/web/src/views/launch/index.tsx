@@ -236,6 +236,20 @@ function LaunchForm({ info }: { info: LauncherInfo }) {
         </div>
       </div>
 
+      {(info.presets?.length ?? 0) > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-card px-4 py-3">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-fg-mute">
+            {(() => { const s = t('l_presets'); return s === 'l_presets' ? 'Presets / プリセット' : s })()}
+          </span>
+          {info.presets!.map((p) => (
+            <Button key={p.key} variant="ghost" title={p.help}
+              onClick={() => setOpts({ ...p.options })}>
+              {p.label}{p.label_ja ? <span className="ml-1 text-fg-mute">{p.label_ja}</span> : null}
+            </Button>
+          ))}
+        </div>
+      )}
+
       <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
         <SpotlightCard className="rounded-2xl !bg-card p-4" spotlightColor="rgba(34,197,94,0.18)">
           <div className="mb-3 flex items-center justify-between">

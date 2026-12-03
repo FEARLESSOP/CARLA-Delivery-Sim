@@ -1,0 +1,21 @@
+{
+ "_doc": "Launch presets: the dashboard's Launch page shows one button per entry; it fills the form with the defaults plus these options (you can still change them), then Launch starts it. Keys are launch_options.py SCHEMA keys. / 起動プリセット（Launch ページのボタン）",
+ "mall_minipods": {
+  "label": "Mall · Mini Pods",
+  "label_ja": "モール・ミニポッド",
+  "help": "MiraiMall: one LastMile hub parks in the Mini Pod zone, its porter bots restock the shops (rule code, robot lift between floors). In the CARLA window N / M follow the previous / next porter with the indoor chase camera.",
+  "options": {
+   "map": "MiraiMall",
+   "vehicles": 4, "walkers": 0, "cyclists": 0, "traffic": true,
+   "delivery": 0, "minipod_hubs": 1,
+   "charge_mode": "random", "charge_stations": 0,
+   "drone_cams": false,
+   "policy_nav": "off", "policy_porter": "off", "policy_drive": "off", "paper1_recovery": "off",
+   "play_mode": "none", "autopilot": false,
+   "weather_cycle": false, "road_overlay": false,
+   "carla_window": true, "sensor_viewer": false,
+   "sim_speed": 1.0,
+   "delivery_args": "--site mall --cam-targets porters --seed 7 --no-random-failures"
+  }
+ }
+}

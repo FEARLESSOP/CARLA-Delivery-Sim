@@ -2532,7 +2532,8 @@ def launcher_route():
         launcher_route.catalog_t = now
     return jsonify({"launcher": ls if launcher_live else None, "pipeline": ps if pipeline_live else None,
                     "schema": launch_options.SCHEMA, "groups": launch_options.GROUPS,
-                    "saved": launch_options.load_saved(), "catalog": launcher_route.catalog})
+                    "saved": launch_options.load_saved(), "catalog": launcher_route.catalog,
+                    "presets": launch_options.presets()})
 
 
 @app.route("/api/control", methods=["POST"])

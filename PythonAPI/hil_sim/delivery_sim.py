@@ -76,6 +76,7 @@ from delivery import pod as podlib  # noqa: E402
 from delivery import lmp_pod, lmp_rig  # noqa: E402
 from delivery import backends  # noqa: E402  (OVERLAYS: the tooltip switch)
 from delivery import boxes  # noqa: E402
+from delivery import mall_site  # noqa: E402  (MiraiMall: shops, indoor routes, the lift)
 from delivery import charge_sites  # noqa: E402  (LastMile charging stations)
 from delivery.lmp_van import LmpVanMixin, LMP_DRONE, LMP_DIRECT  # noqa: E402
 from delivery import yard as yardlib  # noqa: E402
@@ -1026,6 +1027,17 @@ class Van(LmpVanMixin):
         # route from where the van really is, not the planner's last target
         # 前回の目標点ではなく、車の実際の位置から経路を引く
         self.agent.set_destination(loc(s.location), start_location=self.car.get_location())
+        # a goal behind the van on its own road (a loop road: MiraiMall) gives a route that ends
+        # where it starts and the van "arrives" on the spot: go on and round the block instead
+        # 同じ道路の後方の目標（周回道路）は経路が空になる：先へ進み一周して向かう
+        try:
+            plan = self.agent.get_local_planner().get_plan()
+            end = plan[-1][0].transform.location if plan else None
+        except (AttributeError, IndexError, RuntimeError):
+            end = None
+        if (end is None or end.distance(loc(s.location)) > 6.0) and self._detour_to(s.location):
+            self.log(t, "detour", batch=s.batch, pos=s.location,
+                     detail="the stop is behind on this road: round the block / 一周して向かう")
         if self.drive_bridge is not None:
             plan = self.agent.get_local_planner().get_plan() if hasattr(self.agent, "get_local_planner") else []
             self.drive_bridge.build_from_waypoints(list(plan))
@@ -2737,6 +2749,50 @@ class Fleet(object):
         return out
 
 
+class CamRay(object):
+    """Camera clearance rays on a thread with its own client (in synchronous mode a ray can wait
+    for the frame, and the sim loop must never wait): how far the camera can sit from its pivot
+    before a wall, a shopfront, a column or the lift car is in the way.
+    カメラ用のレイ（別スレッド）：壁や柱に隠れない距離。"""
+
+    def __init__(self, host, port):
+        self.req, self.res, self.world = None, {}, None
+        threading.Thread(target=self._loop, args=(host, port), name="cam-ray", daemon=True).start()
+
+    def ask(self, key, a, b):
+        self.req = (key, a, b)
+
+    def get(self, key, max_age=0.8):
+        r = self.res.get(key)
+        return r[1] if r is not None and time.monotonic() - r[0] < max_age else None
+
+    def _loop(self, host, port):
+        try:
+            c = carla.Client(host, port)
+            c.set_timeout(10.0)
+            self.world = c.get_world()
+        except RuntimeError as e:
+            print("  camera rays: no client (%s) / カメラのレイなし" % e, flush=True)
+            return
+        while True:
+            req, self.req = self.req, None
+            if req is None:
+                time.sleep(0.03)
+                continue
+            key, a, b = req
+            try:
+                full = a.distance(b)
+                d = full
+                for h in self.world.cast_ray(a, b):
+                    k = a.distance(h.location)
+                    if 0.25 < k < d:
+                        d = k
+                self.res[key] = (time.monotonic(), d / max(full, 1e-6))
+            except RuntimeError:
+                time.sleep(0.5)
+            time.sleep(0.05)
+
+
 class CameraControl(object):
     """The CARLA window's camera: yours to fly, until you lock it with Q / E.
 
@@ -2763,6 +2819,9 @@ class CameraControl(object):
     def __init__(self, world, args, vans, drones):
         self.world, self.vans, self.drones = world, vans, drones
         self.spectator = world.get_spectator()
+        self.porters_only = getattr(args, "cam_targets", "all") == "porters"
+        self._ray_addr = (args.host, args.port)
+        self.ray = None                     # CamRay, made on the first porter view / 初回に作る
         self.mode = args.follow             # free | auto | none
         self.target = ("van", vans[args.follow_van - 1]) if args.follow_van else None
         self.followed = None                # the van --follow auto is on
@@ -2813,6 +2872,9 @@ class CameraControl(object):
     def targets(self):
         """Pods, then drones in the air, then crashed drones, then the porter bots
         (the LMH-3 hubs' Mini Pods) out of their hub. / 追従対象の順番（最後にポーター）。"""
+        if self.porters_only:              # indoor site: N / M cycle the porter bots / ポーターのみ
+            ps = [("porter", p) for v in self.vans if getattr(v, "lmh", False) for p in v.crew.pods if p.out()]
+            return ps or [("van", v) for v in self.vans if getattr(v, "lmh", False)]
         return ([("van", v) for v in self.vans] +
                 [("drone", u) for u in self.drones if u.status in FLYING + (FALLING,)] +
                 [("drone", u) for u in self.drones if u.status == CRASHED] +
@@ -2955,12 +3017,31 @@ class CameraControl(object):
         return carla.Transform(tf.location + back + carla.Location(z=9.0),
                                carla.Rotation(pitch=-25.0, yaw=tf.rotation.yaw))
 
-    @staticmethod
-    def _porter_view(p):
-        """Low chase view behind a porter bot (0.7 m long, walking pace). / ポーターの後方視点"""
+    PORTER_BACK, PORTER_UP = 2.3, 1.25       # chase arm behind / above the bot (0.67 m tall) / 追従アーム
+    PORTER_LOOK, PORTER_LOOK_Z = 1.6, 0.35   # looks at a point this far ahead, this high / 注視点
+    PORTER_PIVOT_Z, PORTER_MIN = 0.95, 0.55  # the arm starts above the bot; never closer / 最小距離
+
+    def _porter_view(self, p):
+        """Low chase view behind a porter bot that works indoors: the arm is shortened when a
+        wall, shopfront, column or the lift car is between the bot and the camera (CamRay), and
+        the camera looks at a point just ahead of the bot. / 屋内でも隠れないポーター追従視点"""
         r = math.radians(p.yaw)
-        return carla.Transform(carla.Location(p.x - 3.2 * math.cos(r), p.y - 3.2 * math.sin(r), p.z + 1.9),
-                               carla.Rotation(pitch=-22.0, yaw=p.yaw))
+        c, sn = math.cos(r), math.sin(r)
+        pivot = carla.Location(p.x, p.y, p.z + self.PORTER_PIVOT_Z)
+        want = carla.Location(p.x - self.PORTER_BACK * c, p.y - self.PORTER_BACK * sn, p.z + self.PORTER_UP)
+        if self.ray is None:
+            self.ray = CamRay(*self._ray_addr)
+        self.ray.ask(p.id, pivot, want)
+        f = self.ray.get(p.id)
+        if f is not None and f < 1.0:
+            arm = pivot.distance(want)
+            k = max(self.PORTER_MIN, f * arm - 0.3) / arm
+            want = pivot + (want - pivot) * k
+        look = carla.Location(p.x + self.PORTER_LOOK * c, p.y + self.PORTER_LOOK * sn, p.z + self.PORTER_LOOK_Z)
+        dx, dy, dz = look.x - want.x, look.y - want.y, look.z - want.z
+        yaw = math.degrees(math.atan2(dy, dx))
+        pitch = math.degrees(math.atan2(dz, math.hypot(dx, dy)))
+        return carla.Transform(want, carla.Rotation(pitch=pitch, yaw=yaw))
 
     @staticmethod
     def _drone_view(u):
@@ -3344,6 +3425,12 @@ def parse_args(argv=None):
                    help="start with the camera locked on this van; 0 = don't / "
                         "起動時にカメラを固定する車（0 = 固定しない）")
     p.add_argument("--no-log", action="store_true")
+    p.add_argument("--site", choices=("auto", "none", "mall"), default="auto",
+                   help="indoor site for the Mini Pods: mall = the MiraiMall shops, routes and lift "
+                        "(delivery/mall_site.py); auto = mall on the MiraiMall map / 屋内配送（モール）")
+    p.add_argument("--cam-targets", choices=("auto", "all", "porters"), default="auto",
+                   help="what N / M (pod_cam_prev / _next) cycle through: porters = the porter bots only "
+                        "(auto: porters at an indoor site, else everything) / 追従カメラの対象")
     # LastMile hubs with Mini Pods / LastMile ハブとミニポッド
     p.add_argument("--lmh", type=int, default=0,
                    help="LastMile hubs (LMH-3) that deliver with 3 Mini Pods each, ids after the "
@@ -3579,12 +3666,31 @@ def main(argv=None):
 
     print("analysing %s ... / マップ解析中" % wmap.name, flush=True)
     buildings, roof_z = find_buildings(world, wmap)
+    mall = None
+    if args.site == "mall" or (args.site == "auto" and mall_site.is_mall(wmap.name)):
+        # the shops are the delivery points; porters walk the mall and ride its lift
+        # モールの店舗が配送先（ポーターは屋内を走りエレベーターに乗る）
+        mall = mall_site.MallSite()
+        buildings = mall.buildings(Building)
+        if args.max_orders > len(buildings):
+            args.max_orders = len(buildings)
+        if args.cam_targets == "auto":
+            args.cam_targets = "porters"
+        args.no_box_stations = True          # the shops are the only addresses / 店舗のみが配送先
+        print("  mall: %d shops on %d floors, lift %s, layout %s / モール" % (
+            len(buildings), len(mall.floor_z), mall.floor_z, mall.path), flush=True)
     grp = SafeRoutePlanner(wmap, 2.0)
     if grp.runaway_segments:
         print("  route planner: %d road segments could not be sampled (imported road logic); "
               "linked end to end / サンプリング不能な区間 %d" % (grp.runaway_segments, grp.runaway_segments),
               flush=True)
     hubs = hub_candidates(wmap)
+    if mall is not None and hubs:
+        zx, zy, _ = mall.zone()
+        near = [h for h in hubs if math.hypot(loc(h).x - zx, loc(h).y - zy) < 4.5]
+        hubs = near or [min(hubs, key=lambda h: math.hypot(loc(h).x - zx, loc(h).y - zy))]
+        print("  mall: the hub parks only in the MINI POD ZONE (%d stop points) / ハブはゾーンのみ" % len(hubs),
+              flush=True)
     # only stops a van can drive to and away from (one-way streets leading
     # nowhere: imported maps) / 行けて出られる停車地のみ（一方通行の行き止まり）
     can_reach = boxes.reachable(grp)
@@ -3851,15 +3957,20 @@ def main(argv=None):
         if lmh_cars:
             left = keep_left_map(wmap)
             lmh_shared = {"keep_left": left,
-                          "router": lmh_hub.KerbRouter(wmap, left, inset=args.minipod_inset),
+                          "router": mall if mall is not None else
+                          lmh_hub.KerbRouter(wmap, left, inset=args.minipod_inset),
+                          "mall": mall,
                           "obstacles": lmh_hub.ObstacleCache(world, exclude=[c.id for c in cars + lmh_cars]),
                           "probe": lmh_hub.MiniPodProbe()}
             lmh_vans = [LmhVan(len(cars) + k + 1, args, world, car, lmh_hubs, grp, log, obstacles, gen, sky,
                                client, 100 + 3 * k, lmh_shared, lmh_real)
                         for k, car in enumerate(lmh_cars)]
             vans += lmh_vans
+            lmh_shared["pods"] = [p for v in lmh_vans for p in v.crew.pods]     # pods see each other / 相互回避
             lmh_shared["probe"].start(args.host, args.port,
                                       lambda: [p for v in lmh_vans for p in v.crew.pods])
+            if mall is not None:
+                mall.attach(world)
             if getattr(args, "policy_porter", ""):
                 # the porter brain drives every Mini Pod leg (pure RL, delivery/porter_bridge.py)
                 # ポーターの脳で全ミニポッドを走らせる
@@ -3961,6 +4072,11 @@ def main(argv=None):
             if args.max_batches and fleet.batches >= args.max_batches:
                 break
     finally:
+        if locals().get("mall") is not None:
+            try:
+                mall.destroy()
+            except Exception as exc:                  # never skip the cleanup below / 片付けを続ける
+                print("[mall] cleanup: %s" % exc, flush=True)
         try:
             from delivery import nav_record
             if nav_record.RECORDER is not None:

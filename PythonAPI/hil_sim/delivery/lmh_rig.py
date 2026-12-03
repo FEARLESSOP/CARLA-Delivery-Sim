@@ -364,6 +364,25 @@ def kerb_path(wps, keep_left=True, inset=0.4, min_gap=0.3):
     return out
 
 
+def route_moves(pts, v, check=True):
+    """Path moves for a route; a point whose 4th element is a dict is a lift landing (indoor maps,
+    delivery/mall_site.py): drive to it, ride the lift (move "lift"), go on from the exit.
+    Routes without tags give one path move, as before.
+    経路を動作列に（4 番目が辞書の点はエレベーター乗り場：そこまで走り、乗って、出口から続ける）。"""
+    moves, cur = [], []
+    for p in pts:
+        if len(p) > 3 and isinstance(p[3], dict):
+            cur.append(tuple(p[:3]))
+            moves.append({"k": "path", "pts": cur, "v": v, "check": check})
+            moves.append({"k": "lift", "tag": p[3]})
+            cur = []
+        else:
+            cur.append(tuple(p[:3]))
+    if cur or not moves:
+        moves.append({"k": "path", "pts": cur, "v": v, "check": check})
+    return moves
+
+
 def path_length(pts):
     return sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:]))
 
@@ -696,7 +715,8 @@ class MiniPod(object):
                 self.status, self.moves, self.speed = WAITING, [], 0.0
             return
         self.status = RETURNING
-        self.set_path(route)
+        self.moves = route_moves(route, self.v_max)
+        self.path, self.i = self.moves[0]["pts"], 0
         self._home_parked = parked
 
     def dock_now(self, t, dock_xyz, dock_yaw):
@@ -814,6 +834,11 @@ class MiniPod(object):
                     self.path, self.i = self.moves[0]["pts"], 0
         elif k == "handover":
             self._handover(t, env, m)
+        elif k == "lift":                   # an indoor lift ride (env = the hub, delivery/mall_site) / 昇降
+            if env.lift_step(self, m, t, dt):
+                self.moves.pop(0)
+                if self.moves and self.moves[0]["k"] == "path":
+                    self.path, self.i = self.moves[0]["pts"], 0
         elif k == "rl":                     # the porter brain drives / ポーターの脳が運転
             r = self.rl.step(self, t, dt, env)
             if r == "delivered":
@@ -871,7 +896,9 @@ class MiniPod(object):
             self.speed = 0.0
             self.block_by = ob[0]
             self._block_t += dt
-            if self._block_t > STUCK_S:
+            # another pod moves on by itself (queues, lifts): wait longer before backing up
+            # 他のポッドは自分で動くので長めに待つ
+            if self._block_t > (STUCK_S * 5.0 if ob[0] == "pod" else STUCK_S):
                 self._recover(t, env)
             return False
         self.block_by = None
@@ -967,8 +994,8 @@ class MiniPod(object):
             return
         target = self.moves[0]["pts"][-1]
         new = env.route(self, self.pos, target)
-        if new:
-            self.moves[0]["pts"] = [tuple(p) for p in new]
+        if new and not any(len(p) > 3 for p in new):     # same floor only (no lift legs) / 同じ階のみ
+            self.moves[0]["pts"] = [tuple(p[:3]) for p in new]
             self.path, self.i = self.moves[0]["pts"], 0
         else:
             self.i = max(self.i - 1, 0)
@@ -1025,7 +1052,7 @@ class MiniPod(object):
             for k, r in enumerate(self._routes):
                 if k:
                     self.moves.append({"k": "pickup"})
-                self.moves.append({"k": "path", "pts": r, "v": self.v_max, "check": True})
+                self.moves.extend(route_moves(r, self.v_max))
             self.path, self.i = (self.moves[0]["pts"], 0) if self.moves else ([], 0)
         elif st == TO_DOOR:
             self._start_handover(t)

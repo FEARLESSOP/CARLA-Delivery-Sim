@@ -84,7 +84,11 @@ export interface LauncherInfo {
   groups: [string, string][]
   saved: LaunchOptions
   catalog: { maps: MapEntry[]; cars: CarEntry[] }
+  presets?: LaunchPreset[]
 }
+
+/** a launch preset (launch_presets.json): fills the Launch form / 起動プリセット */
+export interface LaunchPreset { key: string; label: string; label_ja: string; help: string; options: LaunchOptions }
 
 /** where the LastMile charging stations come from: placed by the sim
  *  (random, charge_stations of them) or every spot placed on the Delivery map

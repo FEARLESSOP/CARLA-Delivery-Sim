@@ -1,0 +1,1376 @@
+{
+ "name": "Mirai Mall",
+ "frame": "metres, z up, x east along the road, y north into the mall",
+ "floors": {
+  "GF": 0.0,
+  "1F": 5.5,
+  "2F": 11.0
+ },
+ "shops": [
+  {
+   "code": "GF-01",
+   "name": "Bloom Florist",
+   "kind": "florist",
+   "floor": "GF",
+   "z": 0.0,
+   "bbox": [
+    22.0,
+    0.3,
+    30.0,
+    15.0
+   ],
+   "front": "N",
+   "entrance": [
+    26.0,
+    15.0
+   ],
+   "corridor_point": [
+    26.0,
+    13.5
+   ],
+   "drop_point": [
+    23.4,
+    13.6
+   ]
+  },
+  {
+   "code": "GF-02",
+   "name": "Daily Pharmacy",
+   "kind": "pharmacy",
+   "floor": "GF",
+   "z": 0.0,
+   "bbox": [
+    30.0,
+    0.3,
+    38.0,
+    15.0
+   ],
+   "front": "N",
+   "entrance": [
+    34.0,
+    15.0
+   ],
+   "corridor_point": [
+    34.0,
+    13.5
+   ],
+   "drop_point": [
+    31.4,
+    13.6
+   ]
+  },
+  {
+   "code": "GF-03",
+   "name": "Sweet Crust Bakery",
+   "kind": "bakery",
+   "floor": "GF",
+   "z": 0.0,
+   "bbox": [
+    38.0,
+    0.3,
+    44.0,
+    15.0
+   ],
+   "front": "N",
+   "entrance": [
+    41.0,
+    15.0
+   ],
+   "corridor_point": [
+    41.0,
+    13.5
+   ],
+   "drop_point": [
+    39.2,
+    13.6
+   ]
+  },
+  {
+   "code": "GF-04",
+   "name": "Brew and Bean Cafe",
+   "kind": "cafe",
+   "floor": "GF",
+   "z": 0.0,
+   "bbox": [
+    58.0,
+    0.3,
+    66.0,
+    15.0
+   ],
+   "front": "N",
+   "entrance": [
+    62.0,
+    15.0
+   ],
+   "corridor_point": [
+    62.0,
+    13.5
+   ],
+   "drop_point": [
+    59.4,
+    13.6
+   ]
+  },
+  {
+   "code": "GF-05",
+   "name": "Mobile Hub",
+   "kind": "electronics",
+   "floor": "GF",
+   "z": 0.0,
+   "bbox": [
+    66.0,
+    0.3,
+    74.0,
+    15.0
+   ],
+   "front": "N",
+   "entrance": [
+    70.0,
+    15.0
+   ],
+   "corridor_point": [
+    70.0,
+    13.5
+   ],
+   "drop_point": [
+    67.4,
+    13.6
+   ]
+  },
+  {
+   "code": "GF-06",
+   "name": "Optic Eye",
+   "kind": "optics",
+   "floor": "GF",
+   "z": 0.0,
+   "bbox": [
+    22.0,
+    41.0,
+    32.0,
+    55.7
+   ],
+   "front": "S",
+   "entrance": [
+    27.0,
+    41.0
+   ],
+   "corridor_point": [
+    27.0,
+    42.5
+   ],
+   "drop_point": [
+    29.6,
+    42.4
+   ]
+  },
+  {
+   "code": "GF-07",
+   "name": "100 Yen Plaza",
+   "kind": "variety",
+   "floor": "GF",
+   "z": 0.0,
+   "bbox": [
+    32.0,
+    41.0,
+    40.0,
+    55.7
+   ],
+   "front": "S",
+   "entrance": [
+    36.0,
+    41.0
+   ],
+   "corridor_point": [
+    36.0,
+    42.5
+   ],
+   "drop_point": [
+    38.6,
+    42.4
+   ]
+  },
+  {
+   "code": "GF-08",
+   "name": "Mirai Fresh Market",
+   "kind": "grocery",
+   "floor": "GF",
+   "z": 0.0,
+   "bbox": [
+    48.0,
+    41.0,
+    74.0,
+    55.7
+   ],
+   "front": "S",
+   "entrance": [
+    61.0,
+    41.0
+   ],
+   "corridor_point": [
+    61.0,
+    42.5
+   ],
+   "drop_point": [
+    63.6,
+    42.4
+   ]
+  },
+  {
+   "code": "GF-09",
+   "name": "Home and Living",
+   "kind": "home",
+   "floor": "GF",
+   "z": 0.0,
+   "bbox": [
+    0.3,
+    0.3,
+    22.0,
+    23.67
+   ],
+   "front": "E",
+   "entrance": [
+    22.0,
+    19.34
+   ],
+   "corridor_point": [
+    20.5,
+    19.34
+   ],
+   "drop_point": [
+    20.6,
+    21.94
+   ]
+  },
+  {
+   "code": "GF-10",
+   "name": "Toy Planet",
+   "kind": "toys",
+   "floor": "GF",
+   "z": 0.0,
+   "bbox": [
+    0.3,
+    23.67,
+    22.0,
+    32.33
+   ],
+   "front": "E",
+   "entrance": [
+    22.0,
+    28.0
+   ],
+   "corridor_point": [
+    20.5,
+    28.0
+   ],
+   "drop_point": [
+    20.6,
+    30.6
+   ]
+  },
+  {
+   "code": "GF-11",
+   "name": "Sports Arena",
+   "kind": "sports",
+   "floor": "GF",
+   "z": 0.0,
+   "bbox": [
+    0.3,
+    32.33,
+    22.0,
+    55.7
+   ],
+   "front": "E",
+   "entrance": [
+    22.0,
+    36.66
+   ],
+   "corridor_point": [
+    20.5,
+    36.66
+   ],
+   "drop_point": [
+    20.6,
+    39.27
+   ]
+  },
+  {
+   "code": "GF-12",
+   "name": "Book Garden",
+   "kind": "books",
+   "floor": "GF",
+   "z": 0.0,
+   "bbox": [
+    74.0,
+    0.3,
+    95.7,
+    23.67
+   ],
+   "front": "W",
+   "entrance": [
+    74.0,
+    19.34
+   ],
+   "corridor_point": [
+    75.5,
+    19.34
+   ],
+   "drop_point": [
+    75.4,
+    16.73
+   ]
+  },
+  {
+   "code": "GF-13",
+   "name": "Tech Point",
+   "kind": "electronics",
+   "floor": "GF",
+   "z": 0.0,
+   "bbox": [
+    74.0,
+    23.67,
+    95.7,
+    32.33
+   ],
+   "front": "W",
+   "entrance": [
+    74.0,
+    28.0
+   ],
+   "corridor_point": [
+    75.5,
+    28.0
+   ],
+   "drop_point": [
+    75.4,
+    25.4
+   ]
+  },
+  {
+   "code": "GF-14",
+   "name": "Shoe Station",
+   "kind": "shoes",
+   "floor": "GF",
+   "z": 0.0,
+   "bbox": [
+    74.0,
+    32.33,
+    95.7,
+    55.7
+   ],
+   "front": "W",
+   "entrance": [
+    74.0,
+    36.66
+   ],
+   "corridor_point": [
+    75.5,
+    36.66
+   ],
+   "drop_point": [
+    75.4,
+    34.06
+   ]
+  },
+  {
+   "code": "1F-01",
+   "name": "Urban Threads",
+   "kind": "fashion",
+   "floor": "1F",
+   "z": 5.5,
+   "bbox": [
+    22.0,
+    0.3,
+    30.0,
+    15.0
+   ],
+   "front": "N",
+   "entrance": [
+    26.0,
+    15.0
+   ],
+   "corridor_point": [
+    26.0,
+    13.5
+   ],
+   "drop_point": [
+    23.4,
+    13.6
+   ]
+  },
+  {
+   "code": "1F-02",
+   "name": "Denim Lab",
+   "kind": "fashion",
+   "floor": "1F",
+   "z": 5.5,
+   "bbox": [
+    30.0,
+    0.3,
+    38.0,
+    15.0
+   ],
+   "front": "N",
+   "entrance": [
+    34.0,
+    15.0
+   ],
+   "corridor_point": [
+    34.0,
+    13.5
+   ],
+   "drop_point": [
+    31.4,
+    13.6
+   ]
+  },
+  {
+   "code": "1F-03",
+   "name": "Silk and Co",
+   "kind": "fashion",
+   "floor": "1F",
+   "z": 5.5,
+   "bbox": [
+    38.0,
+    0.3,
+    44.0,
+    15.0
+   ],
+   "front": "N",
+   "entrance": [
+    41.0,
+    15.0
+   ],
+   "corridor_point": [
+    41.0,
+    13.5
+   ],
+   "drop_point": [
+    39.2,
+    13.6
+   ]
+  },
+  {
+   "code": "1F-04",
+   "name": "Gift Corner",
+   "kind": "variety",
+   "floor": "1F",
+   "z": 5.5,
+   "bbox": [
+    44.0,
+    0.3,
+    52.0,
+    15.0
+   ],
+   "front": "N",
+   "entrance": [
+    48.0,
+    15.0
+   ],
+   "corridor_point": [
+    48.0,
+    13.5
+   ],
+   "drop_point": [
+    45.4,
+    13.6
+   ]
+  },
+  {
+   "code": "1F-05",
+   "name": "Little Steps Kids",
+   "kind": "fashion",
+   "floor": "1F",
+   "z": 5.5,
+   "bbox": [
+    58.0,
+    0.3,
+    66.0,
+    15.0
+   ],
+   "front": "N",
+   "entrance": [
+    62.0,
+    15.0
+   ],
+   "corridor_point": [
+    62.0,
+    13.5
+   ],
+   "drop_point": [
+    59.4,
+    13.6
+   ]
+  },
+  {
+   "code": "1F-06",
+   "name": "Glow Cosmetics",
+   "kind": "beauty",
+   "floor": "1F",
+   "z": 5.5,
+   "bbox": [
+    66.0,
+    0.3,
+    74.0,
+    15.0
+   ],
+   "front": "N",
+   "entrance": [
+    70.0,
+    15.0
+   ],
+   "corridor_point": [
+    70.0,
+    13.5
+   ],
+   "drop_point": [
+    67.4,
+    13.6
+   ]
+  },
+  {
+   "code": "1F-07",
+   "name": "Salon Mia",
+   "kind": "beauty",
+   "floor": "1F",
+   "z": 5.5,
+   "bbox": [
+    22.0,
+    41.0,
+    32.0,
+    55.7
+   ],
+   "front": "S",
+   "entrance": [
+    27.0,
+    41.0
+   ],
+   "corridor_point": [
+    27.0,
+    42.5
+   ],
+   "drop_point": [
+    29.6,
+    42.4
+   ]
+  },
+  {
+   "code": "1F-08",
+   "name": "Nail Studio",
+   "kind": "beauty",
+   "floor": "1F",
+   "z": 5.5,
+   "bbox": [
+    32.0,
+    41.0,
+    40.0,
+    55.7
+   ],
+   "front": "S",
+   "entrance": [
+    36.0,
+    41.0
+   ],
+   "corridor_point": [
+    36.0,
+    42.5
+   ],
+   "drop_point": [
+    38.6,
+    42.4
+   ]
+  },
+  {
+   "code": "1F-09",
+   "name": "Uniform Store",
+   "kind": "fashion",
+   "floor": "1F",
+   "z": 5.5,
+   "bbox": [
+    48.0,
+    41.0,
+    56.0,
+    55.7
+   ],
+   "front": "S",
+   "entrance": [
+    52.0,
+    41.0
+   ],
+   "corridor_point": [
+    52.0,
+    42.5
+   ],
+   "drop_point": [
+    54.6,
+    42.4
+   ]
+  },
+  {
+   "code": "1F-10",
+   "name": "Music Corner",
+   "kind": "music",
+   "floor": "1F",
+   "z": 5.5,
+   "bbox": [
+    56.0,
+    41.0,
+    64.0,
+    55.7
+   ],
+   "front": "S",
+   "entrance": [
+    60.0,
+    41.0
+   ],
+   "corridor_point": [
+    60.0,
+    42.5
+   ],
+   "drop_point": [
+    62.6,
+    42.4
+   ]
+  },
+  {
+   "code": "1F-11",
+   "name": "Craft and Hobby",
+   "kind": "toys",
+   "floor": "1F",
+   "z": 5.5,
+   "bbox": [
+    64.0,
+    41.0,
+    74.0,
+    55.7
+   ],
+   "front": "S",
+   "entrance": [
+    69.0,
+    41.0
+   ],
+   "corridor_point": [
+    69.0,
+    42.5
+   ],
+   "drop_point": [
+    71.6,
+    42.4
+   ]
+  },
+  {
+   "code": "1F-12",
+   "name": "Style Avenue",
+   "kind": "fashion",
+   "floor": "1F",
+   "z": 5.5,
+   "bbox": [
+    0.3,
+    0.3,
+    22.0,
+    23.67
+   ],
+   "front": "E",
+   "entrance": [
+    22.0,
+    19.34
+   ],
+   "corridor_point": [
+    20.5,
+    19.34
+   ],
+   "drop_point": [
+    20.6,
+    21.94
+   ]
+  },
+  {
+   "code": "1F-13",
+   "name": "Active Wear Pro",
+   "kind": "sports",
+   "floor": "1F",
+   "z": 5.5,
+   "bbox": [
+    0.3,
+    23.67,
+    22.0,
+    32.33
+   ],
+   "front": "E",
+   "entrance": [
+    22.0,
+    28.0
+   ],
+   "corridor_point": [
+    20.5,
+    28.0
+   ],
+   "drop_point": [
+    20.6,
+    30.6
+   ]
+  },
+  {
+   "code": "1F-14",
+   "name": "Bag and Travel",
+   "kind": "shoes",
+   "floor": "1F",
+   "z": 5.5,
+   "bbox": [
+    0.3,
+    32.33,
+    22.0,
+    55.7
+   ],
+   "front": "E",
+   "entrance": [
+    22.0,
+    36.66
+   ],
+   "corridor_point": [
+    20.5,
+    36.66
+   ],
+   "drop_point": [
+    20.6,
+    39.27
+   ]
+  },
+  {
+   "code": "1F-15",
+   "name": "Watch Gallery",
+   "kind": "jewelry",
+   "floor": "1F",
+   "z": 5.5,
+   "bbox": [
+    74.0,
+    0.3,
+    95.7,
+    23.67
+   ],
+   "front": "W",
+   "entrance": [
+    74.0,
+    19.34
+   ],
+   "corridor_point": [
+    75.5,
+    19.34
+   ],
+   "drop_point": [
+    75.4,
+    16.73
+   ]
+  },
+  {
+   "code": "1F-16",
+   "name": "Jewel Box",
+   "kind": "jewelry",
+   "floor": "1F",
+   "z": 5.5,
+   "bbox": [
+    74.0,
+    23.67,
+    95.7,
+    32.33
+   ],
+   "front": "W",
+   "entrance": [
+    74.0,
+    28.0
+   ],
+   "corridor_point": [
+    75.5,
+    28.0
+   ],
+   "drop_point": [
+    75.4,
+    25.4
+   ]
+  },
+  {
+   "code": "1F-17",
+   "name": "Hat Shack",
+   "kind": "fashion",
+   "floor": "1F",
+   "z": 5.5,
+   "bbox": [
+    74.0,
+    32.33,
+    95.7,
+    55.7
+   ],
+   "front": "W",
+   "entrance": [
+    74.0,
+    36.66
+   ],
+   "corridor_point": [
+    75.5,
+    36.66
+   ],
+   "drop_point": [
+    75.4,
+    34.06
+   ]
+  },
+  {
+   "code": "2F-01",
+   "name": "Game Zone",
+   "kind": "games",
+   "floor": "2F",
+   "z": 11.0,
+   "bbox": [
+    22.0,
+    0.3,
+    30.0,
+    15.0
+   ],
+   "front": "N",
+   "entrance": [
+    26.0,
+    15.0
+   ],
+   "corridor_point": [
+    26.0,
+    13.5
+   ],
+   "drop_point": [
+    23.4,
+    13.6
+   ]
+  },
+  {
+   "code": "2F-02",
+   "name": "Comic Den",
+   "kind": "books",
+   "floor": "2F",
+   "z": 11.0,
+   "bbox": [
+    30.0,
+    0.3,
+    38.0,
+    15.0
+   ],
+   "front": "N",
+   "entrance": [
+    34.0,
+    15.0
+   ],
+   "corridor_point": [
+    34.0,
+    13.5
+   ],
+   "drop_point": [
+    31.4,
+    13.6
+   ]
+  },
+  {
+   "code": "2F-03",
+   "name": "Tea House",
+   "kind": "cafe",
+   "floor": "2F",
+   "z": 11.0,
+   "bbox": [
+    38.0,
+    0.3,
+    44.0,
+    15.0
+   ],
+   "front": "N",
+   "entrance": [
+    41.0,
+    15.0
+   ],
+   "corridor_point": [
+    41.0,
+    13.5
+   ],
+   "drop_point": [
+    39.2,
+    13.6
+   ]
+  },
+  {
+   "code": "2F-04",
+   "name": "Ramen Ichi",
+   "kind": "restaurant",
+   "floor": "2F",
+   "z": 11.0,
+   "bbox": [
+    44.0,
+    0.3,
+    52.0,
+    15.0
+   ],
+   "front": "N",
+   "entrance": [
+    48.0,
+    15.0
+   ],
+   "corridor_point": [
+    48.0,
+    13.5
+   ],
+   "drop_point": [
+    45.4,
+    13.6
+   ]
+  },
+  {
+   "code": "2F-05",
+   "name": "Curry House",
+   "kind": "restaurant",
+   "floor": "2F",
+   "z": 11.0,
+   "bbox": [
+    58.0,
+    0.3,
+    66.0,
+    15.0
+   ],
+   "front": "N",
+   "entrance": [
+    62.0,
+    15.0
+   ],
+   "corridor_point": [
+    62.0,
+    13.5
+   ],
+   "drop_point": [
+    59.4,
+    13.6
+   ]
+  },
+  {
+   "code": "2F-06",
+   "name": "Sushi Go Round",
+   "kind": "restaurant",
+   "floor": "2F",
+   "z": 11.0,
+   "bbox": [
+    66.0,
+    0.3,
+    74.0,
+    15.0
+   ],
+   "front": "N",
+   "entrance": [
+    70.0,
+    15.0
+   ],
+   "corridor_point": [
+    70.0,
+    13.5
+   ],
+   "drop_point": [
+    67.4,
+    13.6
+   ]
+  },
+  {
+   "code": "2F-07",
+   "name": "Food Court",
+   "kind": "foodcourt",
+   "floor": "2F",
+   "z": 11.0,
+   "bbox": [
+    22.0,
+    41.0,
+    40.0,
+    55.7
+   ],
+   "front": "S",
+   "entrance": [
+    31.0,
+    41.0
+   ],
+   "corridor_point": [
+    31.0,
+    42.5
+   ],
+   "drop_point": [
+    33.6,
+    42.4
+   ]
+  },
+  {
+   "code": "2F-08",
+   "name": "Food Court East",
+   "kind": "foodcourt",
+   "floor": "2F",
+   "z": 11.0,
+   "bbox": [
+    48.0,
+    41.0,
+    74.0,
+    55.7
+   ],
+   "front": "S",
+   "entrance": [
+    61.0,
+    41.0
+   ],
+   "corridor_point": [
+    61.0,
+    42.5
+   ],
+   "drop_point": [
+    63.6,
+    42.4
+   ]
+  },
+  {
+   "code": "2F-09",
+   "name": "Fitness Studio",
+   "kind": "fitness",
+   "floor": "2F",
+   "z": 11.0,
+   "bbox": [
+    0.3,
+    0.3,
+    22.0,
+    23.67
+   ],
+   "front": "E",
+   "entrance": [
+    22.0,
+    19.34
+   ],
+   "corridor_point": [
+    20.5,
+    19.34
+   ],
+   "drop_point": [
+    20.6,
+    21.94
+   ]
+  },
+  {
+   "code": "2F-10",
+   "name": "Karaoke Box",
+   "kind": "karaoke",
+   "floor": "2F",
+   "z": 11.0,
+   "bbox": [
+    0.3,
+    23.67,
+    22.0,
+    32.33
+   ],
+   "front": "E",
+   "entrance": [
+    22.0,
+    28.0
+   ],
+   "corridor_point": [
+    20.5,
+    28.0
+   ],
+   "drop_point": [
+    20.6,
+    30.6
+   ]
+  },
+  {
+   "code": "2F-11",
+   "name": "Book Cafe",
+   "kind": "cafe",
+   "floor": "2F",
+   "z": 11.0,
+   "bbox": [
+    0.3,
+    32.33,
+    22.0,
+    55.7
+   ],
+   "front": "E",
+   "entrance": [
+    22.0,
+    36.66
+   ],
+   "corridor_point": [
+    20.5,
+    36.66
+   ],
+   "drop_point": [
+    20.6,
+    39.27
+   ]
+  },
+  {
+   "code": "2F-12",
+   "name": "Kids Play Land",
+   "kind": "toys",
+   "floor": "2F",
+   "z": 11.0,
+   "bbox": [
+    74.0,
+    0.3,
+    95.7,
+    23.67
+   ],
+   "front": "W",
+   "entrance": [
+    74.0,
+    19.34
+   ],
+   "corridor_point": [
+    75.5,
+    19.34
+   ],
+   "drop_point": [
+    75.4,
+    16.73
+   ]
+  },
+  {
+   "code": "2F-13",
+   "name": "Clinic Plus",
+   "kind": "pharmacy",
+   "floor": "2F",
+   "z": 11.0,
+   "bbox": [
+    74.0,
+    23.67,
+    95.7,
+    32.33
+   ],
+   "front": "W",
+   "entrance": [
+    74.0,
+    28.0
+   ],
+   "corridor_point": [
+    75.5,
+    28.0
+   ],
+   "drop_point": [
+    75.4,
+    25.4
+   ]
+  },
+  {
+   "code": "2F-14",
+   "name": "Pet Paradise",
+   "kind": "pets",
+   "floor": "2F",
+   "z": 11.0,
+   "bbox": [
+    74.0,
+    32.33,
+    95.7,
+    55.7
+   ],
+   "front": "W",
+   "entrance": [
+    74.0,
+    36.66
+   ],
+   "corridor_point": [
+    75.5,
+    36.66
+   ],
+   "drop_point": [
+    75.4,
+    34.06
+   ]
+  }
+ ],
+ "lift": {
+  "shaft": [
+   53.5,
+   11.5,
+   56.5,
+   14.5
+  ],
+  "door": {
+   "GF": [
+    55.0,
+    15.1,
+    0.0
+   ],
+   "1F": [
+    55.0,
+    15.1,
+    5.5
+   ],
+   "2F": [
+    55.0,
+    15.1,
+    11.0
+   ]
+  },
+  "car_inside": [
+   55.0,
+   13.0
+  ],
+  "door_width_m": 1.2,
+  "car_m": [
+   2.6,
+   2.6
+  ],
+  "call_button_height_m": 0.5,
+  "wait_box": [
+   53.2,
+   15.55
+  ]
+ },
+ "entrance": {
+  "outer_doors": [
+   [
+    44.0,
+    0.0
+   ],
+   [
+    52.0,
+    0.0
+   ]
+  ],
+  "door_opening_m": 3.0,
+  "threshold": "flush",
+  "inner_doors_y": 3.2,
+  "centre": [
+   48.0,
+   0.0
+  ]
+ },
+ "lanes": {
+  "GF": [
+   [
+    [
+     24.0,
+     17.0
+    ],
+    [
+     72.0,
+     17.0
+    ],
+    [
+     72.0,
+     39.0
+    ],
+    [
+     24.0,
+     39.0
+    ],
+    [
+     24.0,
+     17.0
+    ]
+   ],
+   [
+    [
+     55.0,
+     17.0
+    ],
+    [
+     55.0,
+     14.9
+    ]
+   ],
+   [
+    [
+     48.0,
+     -3.1
+    ],
+    [
+     48.0,
+     0.0
+    ],
+    [
+     48.0,
+     17.0
+    ]
+   ]
+  ],
+  "1F": [
+   [
+    [
+     24.0,
+     17.0
+    ],
+    [
+     72.0,
+     17.0
+    ],
+    [
+     72.0,
+     39.0
+    ],
+    [
+     24.0,
+     39.0
+    ],
+    [
+     24.0,
+     17.0
+    ]
+   ],
+   [
+    [
+     55.0,
+     17.0
+    ],
+    [
+     55.0,
+     14.9
+    ]
+   ]
+  ],
+  "2F": [
+   [
+    [
+     24.0,
+     17.0
+    ],
+    [
+     72.0,
+     17.0
+    ],
+    [
+     72.0,
+     39.0
+    ],
+    [
+     24.0,
+     39.0
+    ],
+    [
+     24.0,
+     17.0
+    ]
+   ],
+   [
+    [
+     55.0,
+     17.0
+    ],
+    [
+     55.0,
+     14.9
+    ]
+   ]
+  ]
+ },
+ "dropoff_bay": {
+  "box": [
+   42.0,
+   -6.1,
+   54.0,
+   -3.65
+  ],
+  "kerb_y": -3.5,
+  "dropped_kerb_x": [
+   46.5,
+   49.5
+  ],
+  "hub_park_pose": [
+   48.0,
+   -4.75,
+   0.0
+  ],
+  "note": "keep left: hub nose east, bay doors (left side) face the kerb"
+ }
+}

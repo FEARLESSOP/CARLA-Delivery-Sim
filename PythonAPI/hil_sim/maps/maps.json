@@ -1315,5 +1315,19 @@
   "signal_phases": true,
   "_signal_phases": "netconvert writes one controller per junction: live 2026-12-01 every approach of all 6 signal junctions went green at once (and hokousha found 0 crossings); signs.py splits it into phases (osm_city/signal_phases.py) / 交差点の信号を現示に分ける（無いと全方向同時に青）",
   "buildings_csv": "~/Downloads/CARLA_0.9.16/PythonAPI/hil_sim/maps/build/SakuragaokaV2/buildings.csv"
+ },
+ "mirai_mall": {
+  "_doc": "Mirai Mall (2026-12-03): a fictional 3-floor mall (~/MallModel, build_mall.py) on a one-way loop road, for the Mini Pod porter runs indoors (lift, shops). Not OSM: maps/mall/ (export_mall.py, make_xodr.py, ue_mall.py, import_mall.sh). / 架空のショッピングモール",
+  "name": "MiraiMall",
+  "package": "Mall",
+  "keep_left": true,
+  "road_style": "generic",
+  "speed_kmh": 30,
+  "jp_shingo": false,
+  "jp_sokudo": false,
+  "jp_hokousha": false,
+  "gaito": false,
+  "signal_timing": null,
+  "mall_layout": "maps/build/MiraiMall/mall_layout.json"
  }
 }

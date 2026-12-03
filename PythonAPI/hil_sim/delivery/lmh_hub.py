@@ -589,7 +589,32 @@ class LmhVanMixin(object):
                 "back": 0.0, "drop": tuple(d), "box": None}
 
     def blocked(self, pod, pts):
-        return L.blocked(pts, self.shared["obstacles"].around(pod.pos))
+        hit = L.blocked(pts, self.shared["obstacles"].around(pod.pos))
+        if hit is None and self.shared.get("mall") is not None:
+            hit = self._pod_in_way(pod, pts)
+        return hit
+
+    def _pod_in_way(self, pod, pts):
+        """Another porter in this pod's sweep (indoor sites: pods follow and queue instead of
+        driving through each other). When two block each other the lower id goes first.
+        他のポーターが進路にいるか（互いに塞ぐ場合は番号の小さい方が先）。"""
+        for q in self.shared.get("pods", ()):
+            if q is pod or not q.out() or getattr(q, "in_lift", False) or abs(q.z - pod.z) > 1.5:
+                continue
+            m = q.moves[0] if q.moves else {}
+            if m.get("k") == "lift" and m.get("ph") == "wait" and m.get("slot") is not None and not m.get("to_slot"):
+                continue                     # parked in a lift queue spot, off the lane / 列の待機位置で停止中
+            if math.hypot(q.x - pod.x, q.y - pod.y) > L.BLOCK_REACH + 1.5:
+                continue
+            box = ("pod", q.x, q.y, q.yaw, L.POD_HL, L.POD_HW)
+            if L.blocked(pts, [box]) is None:
+                continue
+            q_ahead = L.ahead_points(q.pos, q.path, q.i) if q.path and q.i < len(q.path) else []
+            if q_ahead and pod.id < q.id and \
+                    L.blocked(q_ahead, [("pod", pod.x, pod.y, pod.yaw, L.POD_HL, L.POD_HW)]) is not None:
+                continue                     # both blocked: I have the right of way / 優先
+            return box
+        return None
 
     def slow(self, pod):
         return any(o[0] == "walker" and math.hypot(o[1] - pod.x, o[2] - pod.y) < L.SLOW_R
@@ -597,6 +622,13 @@ class LmhVanMixin(object):
 
     def door(self, hub, bay):
         return self.crew.mech.door[bay - 1].at(self._t)
+
+    def lift_step(self, pod, m, t, dt):
+        """An indoor lift ride (lmh_rig move "lift"): the mall site drives it. / 屋内エレベーター"""
+        site = self.shared.get("mall")
+        if site is None:                     # no lift on this map: skip the ride / 無ければ飛ばす
+            return True
+        return site.lift_step(pod, m, t, dt)
 
     # -- planning / 計画
     def lmh_assign(self, batch, t):
@@ -635,6 +667,19 @@ class LmhVanMixin(object):
 
     def lmh_arrive(self, t):
         s = self.stops[0]
+        site = self.shared.get("mall")
+        if site is not None and not s.resume:
+            # indoor site: pods may only leave from the MINI POD ZONE (their first leg is a straight
+            # line to the walkway); anywhere else, drive on round the block to it
+            # 屋内：ゾーン以外ではポッドを出さず、一周してゾーンへ
+            here = self.car.get_location()
+            if not site.in_zone(here.x, here.y):
+                if t - getattr(self, "_zone_retry_t", -1e9) > 5.0:
+                    self._zone_retry_t = t
+                    self.log(t, "not_in_zone", pos=self.car_pos(),
+                             detail="stopped outside the Mini Pod zone: driving round to it / ゾーン外：一周")
+                    self.drive_to_next(t)
+                return
         self.hold()
         self.log(t, "arrive", batch=s.batch, pos=self.car_pos(),
                  detail="meeting point" if s.resume else "distribution point")
@@ -880,6 +925,8 @@ class LmhVanMixin(object):
             # 代用の箱は衝突判定があるため、車体内では路面下に隠す
             return carla.Transform(carla.Location(p.x, p.y, -60.0), carla.Rotation(yaw=p.yaw))
         z = p.z
+        if getattr(p, "in_lift", False):     # riding: the floor moves with the car / かごと一緒に動く
+            return carla.Transform(carla.Location(p.x, p.y, z + 0.01), carla.Rotation(yaw=p.yaw))
         c = self.shared["probe"].cache.get(p.id)
         # at a station the floor is a plane over the lawn the ray finds: keep the floor height
         # ステーションの床は芝の上の面：床の高さのまま
@@ -904,6 +951,8 @@ class LmhVanMixin(object):
                 else:
                     self.boxes.pose(p.mission["box"], p.flap(t), 0.0)
         self.hubprops.cmds(self.crew.mech, t, cmds)
+        if self.shared.get("mall") is not None:
+            self.shared["mall"].render_cmds(t, cmds)       # lift car + doors / エレベーター
         if cmds:
             self.client.apply_batch(cmds)
 

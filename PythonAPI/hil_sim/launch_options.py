@@ -242,6 +242,28 @@ def to_argv(opts):
     return argv
 
 
+PRESETS_PATH = os.path.join(HERE, "launch_presets.json")
+
+
+def presets(path=None):
+    """Launch presets (launch_presets.json): [{key, label, label_ja, help, options}], options = the
+    defaults with the preset's values, cleaned like saved options. / 起動プリセット"""
+    try:
+        with open(path or PRESETS_PATH) as fh:
+            raw = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    out = []
+    for k, p in raw.items():
+        if k.startswith("_") or not isinstance(p, dict):
+            continue
+        opts = dict(defaults())
+        opts.update(p.get("options") or {})
+        out.append({"key": k, "label": p.get("label", k), "label_ja": p.get("label_ja", ""),
+                    "help": p.get("help", ""), "options": clean(opts)})
+    return out
+
+
 def load_saved(path=None):
     # SAVED_PATH read at call time, so tests that move it never touch the real
     # file / 呼び出し時に読む（テストが実ファイルを上書きしない）
